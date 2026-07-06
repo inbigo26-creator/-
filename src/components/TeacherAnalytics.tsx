@@ -802,31 +802,7 @@ export function TeacherAnalytics({
     };
   }, [englishDb, koreanDb]);
 
-  // ✨ 4. TIME SERIES FOR GRAPH TREND DISPLAY
-  const growthTrendsTimeline = useMemo(() => {
-    return sortedMonths
-      .filter(m => !!mvpLocks[m]) // Only show months whose MVP lock is closed/locked (MVP 마감)
-      .map(m => {
-        const korRecords = koreanDb.filter(r => r.month === m);
-        const engRecords = englishDb.filter(r => r.month === m);
-
-        // Exclude 결시 (absent, speed === 0)
-        const activeKor = korRecords.filter(r => r.speed > 0);
-        const activeEng = engRecords.filter(r => r.speed > 0);
-
-        const korAvg = activeKor.length > 0 ? Math.round(activeKor.reduce((sum, r) => sum + r.speed, 0) / activeKor.length) : 0;
-        const engAvg = activeEng.length > 0 ? Math.round(activeEng.reduce((sum, r) => sum + r.speed, 0) / activeEng.length) : 0;
-
-        return {
-          month: m,
-          korAvg,
-          engAvg,
-          recordsCount: activeKor.length + activeEng.length
-        };
-      });
-  }, [sortedMonths, koreanDb, englishDb, mvpLocks]);
-
-  // ✨ 5. INTEGRATED STATS PRECOMPUTED MATRIX
+  // ✨ 4. INTEGRATED STATS PRECOMPUTED MATRIX
   const integratedStats = useMemo(() => {
     const listMonths = ['5월', '6월', '7월', '8월', '9월', '10월'];
     const listGrades = ['1', '2', '3'];
@@ -939,6 +915,31 @@ export function TeacherAnalytics({
       korean: compileGrid('korean')
     };
   }, [englishDb, koreanDb]);
+
+  // ✨ 5. TIME SERIES FOR GRAPH TREND DISPLAY
+  const growthTrendsTimeline = useMemo(() => {
+    return sortedMonths
+      .filter(m => !!mvpLocks[m]) // Only show months whose MVP lock is closed/locked (MVP 마감)
+      .map(m => {
+        const korRecords = koreanDb.filter(r => r.month === m);
+        const engRecords = englishDb.filter(r => r.month === m);
+
+        // Exclude 결시 (absent, speed === 0)
+        const activeKor = korRecords.filter(r => r.speed > 0);
+        const activeEng = engRecords.filter(r => r.speed > 0);
+
+        const monthIndex = integratedStats.months.indexOf(m);
+        const korAvg = monthIndex !== -1 ? (integratedStats.korean.overallAverage.values[monthIndex] || 0) : 0;
+        const engAvg = monthIndex !== -1 ? (integratedStats.english.overallAverage.values[monthIndex] || 0) : 0;
+
+        return {
+          month: m,
+          korAvg,
+          engAvg,
+          recordsCount: activeKor.length + activeEng.length
+        };
+      });
+  }, [sortedMonths, koreanDb, englishDb, mvpLocks, integratedStats]);
 
   // Is data sufficient?
   const hasData = studentCertificates.length > 0 && (englishDb.length > 0 || koreanDb.length > 0);
