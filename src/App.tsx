@@ -248,30 +248,147 @@ export default function App() {
   useEffect(() => {
     if (!privacyDb || privacyDb.length === 0) return;
     
+    // A highly robust, state-machine recursive-descent parser for loose/unquoted JSON-like strings
+    const parseLooseObject = (str: string): any => {
+      let i = 0;
+      
+      const skipWhitespace = () => {
+        while (i < str.length && /\s/.test(str[i])) {
+          i++;
+        }
+      };
+      
+      const parseValue = (): any => {
+        skipWhitespace();
+        if (i >= str.length) return undefined;
+        
+        const char = str[i];
+        if (char === '{') {
+          return parseObject();
+        } else if (char === '[') {
+          return parseArray();
+        } else if (char === '"' || char === "'" || char === '“' || char === '”') {
+          return parseQuotedString(char);
+        } else {
+          return parseUnquoted();
+        }
+      };
+      
+      const parseQuotedString = (quoteChar: string): string => {
+        i++; // skip quote
+        let result = '';
+        while (i < str.length && str[i] !== quoteChar) {
+          if (str[i] === '\\' && i + 1 < str.length) {
+            i++;
+            result += str[i];
+          } else {
+            result += str[i];
+          }
+          i++;
+        }
+        if (i < str.length) i++; // skip close quote
+        return result;
+      };
+      
+      const parseUnquoted = (): any => {
+        let result = '';
+        while (i < str.length) {
+          const c = str[i];
+          if (c === ',' || c === '}' || c === ']' || c === ':') {
+            break;
+          }
+          result += c;
+          i++;
+        }
+        const trimmed = result.trim();
+        if (trimmed.toLowerCase() === 'true') return true;
+        if (trimmed.toLowerCase() === 'false') return false;
+        if (trimmed.toLowerCase() === 'null') return null;
+        if (!isNaN(Number(trimmed)) && trimmed !== '') return Number(trimmed);
+        return trimmed;
+      };
+      
+      const parseObject = (): {[key: string]: any} => {
+        i++; // skip '{'
+        const obj: {[key: string]: any} = {};
+        while (i < str.length) {
+          skipWhitespace();
+          if (str[i] === '}') {
+            i++;
+            return obj;
+          }
+          
+          let key = '';
+          if (str[i] === '"' || str[i] === "'" || str[i] === '“' || str[i] === '”') {
+            key = parseQuotedString(str[i]);
+          } else {
+            while (i < str.length && str[i] !== ':' && !/\s/.test(str[i])) {
+              key += str[i];
+              i++;
+            }
+          }
+          
+          skipWhitespace();
+          if (str[i] === ':') {
+            i++;
+          }
+          
+          const val = parseValue();
+          if (key) {
+            obj[key] = val;
+          }
+          
+          skipWhitespace();
+          if (str[i] === ',') {
+            i++;
+          } else if (str[i] === '}') {
+            i++;
+            return obj;
+          }
+        }
+        return obj;
+      };
+      
+      const parseArray = (): any[] => {
+        i++; // skip '['
+        const arr: any[] = [];
+        while (i < str.length) {
+          skipWhitespace();
+          if (str[i] === ']') {
+            i++;
+            return arr;
+          }
+          
+          const val = parseValue();
+          arr.push(val);
+          
+          skipWhitespace();
+          if (str[i] === ',') {
+            i++;
+          } else if (str[i] === ']') {
+            i++;
+            return arr;
+          }
+        }
+        return arr;
+      };
+      
+      skipWhitespace();
+      return parseValue();
+    };
+
     // Helper to safely parse mvpLocks JSON with fallback self-healing for unquoted strings (due to older Apps Script versions stripping quotes)
     const parseMvpLocksHealed = (str: string): {[month: string]: boolean} => {
       try {
         return JSON.parse(str);
       } catch (e) {
-        console.warn('[Self-Healing] Failed standard JSON parse for mvpLocks, applying heuristic:', e);
-        const result: {[month: string]: boolean} = {};
-        let clean = str.trim();
-        if (clean.startsWith('{') && clean.endsWith('}')) {
-          clean = clean.substring(1, clean.length - 1);
-          if (!clean.trim()) return {};
-          const pairs = clean.split(',');
-          pairs.forEach(pair => {
-            const colonIndex = pair.indexOf(':');
-            if (colonIndex !== -1) {
-              const key = pair.substring(0, colonIndex).replace(/['"“”]/g, '').trim();
-              const valStr = pair.substring(colonIndex + 1).replace(/['"“”]/g, '').trim().toLowerCase();
-              if (key) {
-                result[key] = (valStr === 'true');
-              }
-            }
-          });
+        console.warn('[Self-Healing] Failed standard JSON parse for mvpLocks, applying robust parser:', e);
+        try {
+          return parseLooseObject(str) || {};
+        } catch (err) {
+          console.error('[Self-Healing] Robust parsing of mvpLocks failed:', err);
+          return {};
         }
-        return result;
       }
     };
 
@@ -280,20 +397,11 @@ export default function App() {
       try {
         return JSON.parse(str);
       } catch (e) {
-        console.warn('[Self-Healing] Failed standard JSON parse for mvpWinners, applying heuristic:', e);
+        console.warn('[Self-Healing] Failed standard JSON parse for mvpWinners, applying robust parser:', e);
         try {
-          const jsonLike = str
-            .replace(/([{,]\s*)([a-zA-Z0-9가-힣]+)\s*:/g, '$1"$2":')
-            .replace(/:\s*([a-zA-Z가-힣]+)(?=\s*[,}\]])/g, (match, p1) => {
-              const lower = p1.toLowerCase();
-              if (lower === 'true' || lower === 'false' || lower === 'null') {
-                return ': ' + p1;
-              }
-              return ': "' + p1 + '"';
-            });
-          return JSON.parse(jsonLike);
+          return parseLooseObject(str) || {};
         } catch (err) {
-          console.error('[Self-Healing] Relaxed parsing of frozenMvpWinners failed:', err);
+          console.error('[Self-Healing] Robust parsing of frozenMvpWinners failed:', err);
           return {};
         }
       }

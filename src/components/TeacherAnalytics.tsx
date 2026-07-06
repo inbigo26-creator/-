@@ -509,6 +509,14 @@ export function TeacherAnalytics({
 
   // 🟡 2. MONTHLY SNACK AWARDS ENGINE (CHRONOLOGICAL PREV-EXCLUSION BLACKLIST)
   const monthlyDataHistory = useMemo(() => {
+    const getCategoryFromReason = (reason: string): string => {
+      if (reason.includes('한글 최고 속도')) return '한글 최고 속도';
+      if (reason.includes('영어 최고 속도')) return '영어 최고 속도';
+      if (reason.includes('한글 최고 향상도') || reason.includes('한글 최고 향상')) return '한글 최고 향상도';
+      if (reason.includes('영어 최고 향상도') || reason.includes('영어 최고 향상')) return '영어 최고 향상도';
+      return '';
+    };
+
     const historyMap: {
       [month: string]: {
         winners: { studentId: string; name: string; department: string; grade: string; reason: string; value: number }[];
@@ -604,7 +612,7 @@ export function TeacherAnalytics({
       rawEngGrowthCandidates.sort((a,b) => b.value - a.value);
 
       // Selection logic prioritizing Top-1 for Speed (Kor/Eng) and Top-1 for Growth (Kor/Eng) per Grade (1, 2, 3)
-      // total = up to 12 students. Avoid duplicating any student *within* this month + *across prior months*.
+      // total = up to 12 students. Avoid duplicating any student *within* this month + *across prior months* (on the same category).
       const isLocked = !!mvpLocks[month];
       let selectedWinners: typeof historyMap[string]['winners'] = [];
       const localSelectedSet = new Set<string>();
@@ -614,7 +622,15 @@ export function TeacherAnalytics({
         selectedWinners.forEach(w => {
           const cleanId = cleanStudentId(w.studentId);
           localSelectedSet.add(cleanId);
-          cumulativeSnackWinners.add(cleanId);
+          const category = getCategoryFromReason(w.reason);
+          if (category) {
+            cumulativeSnackWinners.add(cleanId + "_" + category);
+          } else {
+            cumulativeSnackWinners.add(cleanId + "_한글 최고 속도");
+            cumulativeSnackWinners.add(cleanId + "_영어 최고 속도");
+            cumulativeSnackWinners.add(cleanId + "_한글 최고 향상도");
+            cumulativeSnackWinners.add(cleanId + "_영어 최고 향상도");
+          }
         });
       } else {
         const trySelectWinnerForGrade = (list: Winner[], gradeVal: string, reasonTag: string) => {
@@ -627,8 +643,8 @@ export function TeacherAnalytics({
             if (sGradeNum !== targetGradeNum) continue;
             if (isExcludedStudentName(s.name)) continue;
 
-            // Filter out if they won in past months or are already selected this month
-            if (!cumulativeSnackWinners.has(cleanId) && !localSelectedSet.has(cleanId)) {
+            // Filter out if they won this specific category in past months or are already selected this month
+            if (!cumulativeSnackWinners.has(cleanId + "_" + reasonTag) && !localSelectedSet.has(cleanId)) {
               selectedWinners.push({
                 studentId: s.studentId,
                 name: s.name,
@@ -638,7 +654,7 @@ export function TeacherAnalytics({
                 value: s.value
               });
               localSelectedSet.add(cleanId);
-              cumulativeSnackWinners.add(cleanId);
+              cumulativeSnackWinners.add(cleanId + "_" + reasonTag);
               break; // selected 1 for this grade & category combination, we are done
             }
           }
@@ -1440,8 +1456,8 @@ export function TeacherAnalytics({
                   ★ 월간 MVP 선정 방식
                 </span>
                 <p className="text-[11.2px] text-amber-800 font-medium leading-relaxed">
-                  월간 MVP는 <strong>이전 달에 한 번이라도 수상한 경우는 순위권에서 제외</strong>됩니다. 
-                  이전 달에 월간 MVP에 수상한 학생이 1위인 경우, MVP는 다음 순위 학생에게 돌아갑니다. 
+                  월간 MVP는 <strong>이전 달에 동일한 분야에서 수상한 이력이 있는 경우 해당 분야 순위권에서 제외</strong>됩니다. (단, 다른 분야에서는 수상할 수 있습니다.)
+                  또한 같은 달에는 한 명의 학생이 여러 분야의 MVP를 중복하여 수상할 수 없습니다.
                   아래에서 월(5월~10월)을 누르시면 해당 월의 <strong>MVP 선정 학생 6명</strong> 및 제외 학생(사유 포함)의 명단을 확인하실 수 있습니다.
                 </p>
               </div>
@@ -1641,8 +1657,8 @@ export function TeacherAnalytics({
                       </h4>
                       <div className="space-y-2">
                         {monthlyDataHistory[selectedMonth].rawCandidates.korSpeed.slice(0, 5).map((c, idx) => {
-                          const isPastWinner = monthlyDataHistory[selectedMonth].blacklistAtStart.has(c.studentId);
-                          const isMatchedWinner = monthlyDataHistory[selectedMonth].winners.some(w => w.studentId === c.studentId && w.reason.includes('한글 타자 최고 속도'));
+                          const isPastWinner = monthlyDataHistory[selectedMonth].blacklistAtStart.has(cleanStudentId(c.studentId) + "_한글 최고 속도");
+                          const isMatchedWinner = monthlyDataHistory[selectedMonth].winners.some(w => w.studentId === c.studentId && (w.reason.includes('한글 최고 속도') || w.reason.includes('한글 타자 최고 속도')));
                           
                           return (
                             <div key={idx} className={`flex items-center justify-between p-2 rounded-lg text-xs ${isMatchedWinner ? 'bg-indigo-50/70 border border-indigo-200 font-bold' : 'bg-stone-50 border border-stone-150'}`}>
@@ -1669,8 +1685,8 @@ export function TeacherAnalytics({
                       </h4>
                       <div className="space-y-2">
                         {monthlyDataHistory[selectedMonth].rawCandidates.engSpeed.slice(0, 5).map((c, idx) => {
-                          const isPastWinner = monthlyDataHistory[selectedMonth].blacklistAtStart.has(c.studentId);
-                          const isMatchedWinner = monthlyDataHistory[selectedMonth].winners.some(w => w.studentId === c.studentId && w.reason.includes('영어 타자 최고 속도'));
+                          const isPastWinner = monthlyDataHistory[selectedMonth].blacklistAtStart.has(cleanStudentId(c.studentId) + "_영어 최고 속도");
+                          const isMatchedWinner = monthlyDataHistory[selectedMonth].winners.some(w => w.studentId === c.studentId && (w.reason.includes('영어 최고 속도') || w.reason.includes('영어 타자 최고 속도')));
                           
                           return (
                             <div key={idx} className={`flex items-center justify-between p-2 rounded-lg text-xs ${isMatchedWinner ? 'bg-indigo-50/70 border border-indigo-200 font-bold' : 'bg-stone-50 border border-stone-150'}`}>
@@ -1702,8 +1718,8 @@ export function TeacherAnalytics({
                           </p>
                         ) : (
                           monthlyDataHistory[selectedMonth].rawCandidates.korGrowth.slice(0, 5).map((c, idx) => {
-                            const isPastWinner = monthlyDataHistory[selectedMonth].blacklistAtStart.has(c.studentId);
-                            const isMatchedWinner = monthlyDataHistory[selectedMonth].winners.some(w => w.studentId === c.studentId && w.reason.includes('한글 최고 향상도'));
+                            const isPastWinner = monthlyDataHistory[selectedMonth].blacklistAtStart.has(cleanStudentId(c.studentId) + "_한글 최고 향상도");
+                            const isMatchedWinner = monthlyDataHistory[selectedMonth].winners.some(w => w.studentId === c.studentId && (w.reason.includes('한글 최고 향상도') || w.reason.includes('한글 최고 향상')));
                             
                             return (
                               <div key={idx} className={`flex items-center justify-between p-2 rounded-lg text-xs ${isMatchedWinner ? 'bg-indigo-50/70 border border-indigo-200 font-bold' : 'bg-stone-50 border border-stone-150'}`}>
@@ -1736,8 +1752,8 @@ export function TeacherAnalytics({
                           </p>
                         ) : (
                           monthlyDataHistory[selectedMonth].rawCandidates.engGrowth.slice(0, 5).map((c, idx) => {
-                            const isPastWinner = monthlyDataHistory[selectedMonth].blacklistAtStart.has(c.studentId);
-                            const isMatchedWinner = monthlyDataHistory[selectedMonth].winners.some(w => w.studentId === c.studentId && w.reason.includes('영어 최고 향상도'));
+                            const isPastWinner = monthlyDataHistory[selectedMonth].blacklistAtStart.has(cleanStudentId(c.studentId) + "_영어 최고 향상도");
+                            const isMatchedWinner = monthlyDataHistory[selectedMonth].winners.some(w => w.studentId === c.studentId && (w.reason.includes('영어 최고 향상도') || w.reason.includes('영어 최고 향상')));
                             
                             return (
                               <div key={idx} className={`flex items-center justify-between p-2 rounded-lg text-xs ${isMatchedWinner ? 'bg-indigo-50/70 border border-indigo-200 font-bold' : 'bg-stone-50 border border-stone-150'}`}>
