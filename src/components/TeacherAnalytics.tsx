@@ -5,7 +5,7 @@ import {
   Award, TrendingUp, BarChart2, CheckCircle, Users, Lightbulb, 
   Settings, HelpCircle, Flame, Calendar, Trophy, AlertCircle, 
   ChevronRight, RefreshCw, Star, Info, UserCheck, ShieldAlert,
-  Search, Lock, Unlock
+  Search, Lock, Unlock, Sparkles
 } from 'lucide-react';
 
 interface TeacherAnalyticsProps {
@@ -33,6 +33,9 @@ interface Winner {
   grade: string;
   department: string;
   value: number;
+  comparedMonth?: string;
+  prevSpeed?: number;
+  currentSpeed?: number;
 }
 
 // 🔴 LEVEL STANDARD DEFINITIONS
@@ -87,6 +90,7 @@ export function TeacherAnalytics({
 }: TeacherAnalyticsProps) {
   const [activeTab, setActiveTab] = useState<ActiveTab>('integrated_stats');
   const [selectedMonth, setSelectedMonth] = useState<string>('6월');
+  const [showMvpChanges, setShowMvpChanges] = useState<boolean>(true);
 
   // Bottom student grid lookup filters
   const [filterGrade, setFilterGrade] = useState<string>('all');
@@ -519,7 +523,17 @@ export function TeacherAnalytics({
 
     const historyMap: {
       [month: string]: {
-        winners: { studentId: string; name: string; department: string; grade: string; reason: string; value: number }[];
+        winners: { 
+          studentId: string; 
+          name: string; 
+          department: string; 
+          grade: string; 
+          reason: string; 
+          value: number;
+          comparedMonth?: string;
+          prevSpeed?: number;
+          currentSpeed?: number;
+        }[];
         blacklistAtStart: Set<string>;
         rawCandidates: {
           korSpeed: Winner[];
@@ -538,8 +552,6 @@ export function TeacherAnalytics({
 
       const korThisMonth = koreanDb.filter(r => r.month === month);
       const engThisMonth = englishDb.filter(r => r.month === month);
-
-      const prevMonthName = monthIdx > 0 ? sortedMonths[monthIdx - 1] : null;
 
       // 1. Korean Speed candidates
       const rawKorSpeedCandidates = korThisMonth.map(r => {
@@ -565,14 +577,26 @@ export function TeacherAnalytics({
         };
       }).sort((a,b) => b.value - a.value);
 
-      // 3. Korean Growth Candidates (June/6월 onwards)
+      // 3. Korean Growth Candidates (June/6월 onwards) - 직전 유효 응시 기록 소급 비교 방식
       const rawKorGrowthCandidates: Winner[] = [];
-      if (prevMonthName) {
-        const korPrev = koreanDb.filter(r => r.month === prevMonthName);
+      if (monthIdx > 0) {
+        const priorMonths = sortedMonths.slice(0, monthIdx).reverse();
         korThisMonth.forEach(curr => {
-          const prev = korPrev.find(p => cleanStudentId(p.studentId) === cleanStudentId(curr.studentId));
-          if (prev) {
-            const diff = curr.speed - prev.speed;
+          if (curr.speed <= 0) return; // 결시 제외
+
+          let prevRecord: TypingRecord | undefined;
+          for (const pm of priorMonths) {
+            const candidate = koreanDb.find(
+              r => r.month === pm && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId) && r.speed > 0
+            );
+            if (candidate) {
+              prevRecord = candidate;
+              break;
+            }
+          }
+
+          if (prevRecord) {
+            const diff = curr.speed - prevRecord.speed;
             if (diff > 0) {
               const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
               rawKorGrowthCandidates.push({
@@ -580,7 +604,10 @@ export function TeacherAnalytics({
                 name: curr.name,
                 grade: rGrade,
                 department: rDept,
-                value: diff
+                value: diff,
+                comparedMonth: prevRecord.month,
+                prevSpeed: prevRecord.speed,
+                currentSpeed: curr.speed
               });
             }
           }
@@ -588,14 +615,26 @@ export function TeacherAnalytics({
       }
       rawKorGrowthCandidates.sort((a,b) => b.value - a.value);
 
-      // 4. English Growth Candidates (June/6월 onwards)
+      // 4. English Growth Candidates (June/6월 onwards) - 직전 유효 응시 기록 소급 비교 방식
       const rawEngGrowthCandidates: Winner[] = [];
-      if (prevMonthName) {
-        const engPrev = englishDb.filter(r => r.month === prevMonthName);
+      if (monthIdx > 0) {
+        const priorMonths = sortedMonths.slice(0, monthIdx).reverse();
         engThisMonth.forEach(curr => {
-          const prev = engPrev.find(p => cleanStudentId(p.studentId) === cleanStudentId(curr.studentId));
-          if (prev) {
-            const diff = curr.speed - prev.speed;
+          if (curr.speed <= 0) return; // 결시 제외
+
+          let prevRecord: TypingRecord | undefined;
+          for (const pm of priorMonths) {
+            const candidate = englishDb.find(
+              r => r.month === pm && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId) && r.speed > 0
+            );
+            if (candidate) {
+              prevRecord = candidate;
+              break;
+            }
+          }
+
+          if (prevRecord) {
+            const diff = curr.speed - prevRecord.speed;
             if (diff > 0) {
               const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
               rawEngGrowthCandidates.push({
@@ -603,7 +642,10 @@ export function TeacherAnalytics({
                 name: curr.name,
                 grade: rGrade,
                 department: rDept,
-                value: diff
+                value: diff,
+                comparedMonth: prevRecord.month,
+                prevSpeed: prevRecord.speed,
+                currentSpeed: curr.speed
               });
             }
           }
@@ -651,7 +693,10 @@ export function TeacherAnalytics({
                 department: s.department,
                 grade: s.grade,
                 reason: `${gradeVal}학년 ${reasonTag}`,
-                value: s.value
+                value: s.value,
+                comparedMonth: s.comparedMonth,
+                prevSpeed: s.prevSpeed,
+                currentSpeed: s.currentSpeed
               });
               localSelectedSet.add(cleanId);
               cumulativeSnackWinners.add(cleanId + "_" + reasonTag);
@@ -672,14 +717,14 @@ export function TeacherAnalytics({
         });
 
         // C. Korean Growth (6월부터 학년별 1명씩 = 총 3명)
-        if (prevMonthName) {
+        if (monthIdx > 0) {
           ['1', '2', '3'].forEach(g => {
             trySelectWinnerForGrade(rawKorGrowthCandidates, g, '한글 최고 향상도');
           });
         }
 
         // D. English Growth (6월부터 학년별 1명씩 = 총 3명)
-        if (prevMonthName) {
+        if (monthIdx > 0) {
           ['1', '2', '3'].forEach(g => {
             trySelectWinnerForGrade(rawEngGrowthCandidates, g, '영어 최고 향상도');
           });
@@ -701,82 +746,281 @@ export function TeacherAnalytics({
     return historyMap;
   }, [englishDb, koreanDb, sortedMonths, mvpLocks, frozenMvpWinners]);
 
-  // 🟢 3. CUMULATIVE PERIODIC MAIN AWARDS (Double dipping ALLOWED!)
-  // Calculated over the entire span 5월 - 10월
+  // 🟡 2-B. OLD MONTHLY SNACK AWARDS (STRICT 1-MONTH-PRIOR ONLY) FOR CHANGE REPORT
+  const oldMonthlyHistory = useMemo(() => {
+    const historyMap: {
+      [month: string]: {
+        winners: { studentId: string; name: string; department: string; grade: string; reason: string; value: number }[];
+      };
+    } = {};
+
+    const cumulativeSnackWinners = new Set<string>();
+
+    sortedMonths.forEach((month, monthIdx) => {
+      const korThisMonth = koreanDb.filter(r => r.month === month);
+      const engThisMonth = englishDb.filter(r => r.month === month);
+      const prevMonthName = monthIdx > 0 ? sortedMonths[monthIdx - 1] : null;
+
+      const rawKorSpeedCandidates = korThisMonth.map(r => {
+        const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(r.studentId, r.grade, r.department);
+        return { studentId: r.studentId, name: r.name, grade: rGrade, department: rDept, value: r.speed };
+      }).sort((a,b) => b.value - a.value);
+
+      const rawEngSpeedCandidates = engThisMonth.map(r => {
+        const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(r.studentId, r.grade, r.department);
+        return { studentId: r.studentId, name: r.name, grade: rGrade, department: rDept, value: r.speed };
+      }).sort((a,b) => b.value - a.value);
+
+      const rawKorGrowthCandidates: Winner[] = [];
+      if (prevMonthName) {
+        const korPrev = koreanDb.filter(r => r.month === prevMonthName);
+        korThisMonth.forEach(curr => {
+          const prev = korPrev.find(p => cleanStudentId(p.studentId) === cleanStudentId(curr.studentId));
+          if (prev) {
+            const diff = curr.speed - prev.speed;
+            if (diff > 0) {
+              const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
+              rawKorGrowthCandidates.push({ studentId: curr.studentId, name: curr.name, grade: rGrade, department: rDept, value: diff });
+            }
+          }
+        });
+      }
+      rawKorGrowthCandidates.sort((a,b) => b.value - a.value);
+
+      const rawEngGrowthCandidates: Winner[] = [];
+      if (prevMonthName) {
+        const engPrev = englishDb.filter(r => r.month === prevMonthName);
+        engThisMonth.forEach(curr => {
+          const prev = engPrev.find(p => cleanStudentId(p.studentId) === cleanStudentId(curr.studentId));
+          if (prev) {
+            const diff = curr.speed - prev.speed;
+            if (diff > 0) {
+              const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
+              rawEngGrowthCandidates.push({ studentId: curr.studentId, name: curr.name, grade: rGrade, department: rDept, value: diff });
+            }
+          }
+        });
+      }
+      rawEngGrowthCandidates.sort((a,b) => b.value - a.value);
+
+      const selectedWinners: { studentId: string; name: string; department: string; grade: string; reason: string; value: number }[] = [];
+      const localSelectedSet = new Set<string>();
+
+      const trySelect = (list: Winner[], gradeVal: string, reasonTag: string) => {
+        for (let i = 0; i < list.length; i++) {
+          const s = list[i];
+          const cleanId = cleanStudentId(s.studentId);
+          const sGradeNum = String(s.grade).replace(/[^0-9]/g, '');
+          const targetGradeNum = String(gradeVal).replace(/[^0-9]/g, '');
+          if (sGradeNum !== targetGradeNum) continue;
+          if (isExcludedStudentName(s.name)) continue;
+
+          if (!cumulativeSnackWinners.has(cleanId + "_" + reasonTag) && !localSelectedSet.has(cleanId)) {
+            selectedWinners.push({
+              studentId: s.studentId,
+              name: s.name,
+              department: s.department,
+              grade: s.grade,
+              reason: `${gradeVal}학년 ${reasonTag}`,
+              value: s.value
+            });
+            localSelectedSet.add(cleanId);
+            cumulativeSnackWinners.add(cleanId + "_" + reasonTag);
+            break;
+          }
+        }
+      };
+
+      ['1', '2', '3'].forEach(g => trySelect(rawKorSpeedCandidates, g, '한글 최고 속도'));
+      ['1', '2', '3'].forEach(g => trySelect(rawEngSpeedCandidates, g, '영어 최고 속도'));
+      if (prevMonthName) {
+        ['1', '2', '3'].forEach(g => trySelect(rawKorGrowthCandidates, g, '한글 최고 향상도'));
+        ['1', '2', '3'].forEach(g => trySelect(rawEngGrowthCandidates, g, '영어 최고 향상도'));
+      }
+
+      historyMap[month] = { winners: selectedWinners };
+    });
+
+    return historyMap;
+  }, [koreanDb, englishDb, sortedMonths]);
+
+  // 🟡 2-C. MVP LIST CHANGE DIFF REPORT (소급 계산 적용 후 MVP 변동 내역)
+  const mvpChanges = useMemo(() => {
+    const changes: {
+      month: string;
+      category: string;
+      grade: string;
+      oldWinner: { name: string; studentId: string; department: string; value: number } | null;
+      newWinner: { name: string; studentId: string; department: string; value: number; comparedMonth?: string; prevSpeed?: number; currentSpeed?: number } | null;
+      type: 'NEW_WINNER' | 'NEWLY_SELECTED' | 'VALUE_CHANGED';
+      reason: string;
+    }[] = [];
+
+    sortedMonths.forEach(m => {
+      const oldMonth = oldMonthlyHistory[m];
+      const newMonth = monthlyDataHistory[m];
+      if (!oldMonth || !newMonth) return;
+
+      const oldWinners = oldMonth.winners || [];
+      const newWinners = newMonth.winners || [];
+
+      const categories = ['한글 최고 속도', '영어 최고 속도', '한글 최고 향상도', '영어 최고 향상도'];
+      const grades = ['1', '2', '3'];
+
+      grades.forEach(g => {
+        categories.forEach(cat => {
+          const oldW = oldWinners.find(w => w.reason.includes(cat) && String(w.grade).includes(g));
+          const newW = newWinners.find(w => w.reason.includes(cat) && String(w.grade).includes(g));
+
+          const oldId = oldW ? cleanStudentId(oldW.studentId) : null;
+          const newId = newW ? cleanStudentId(newW.studentId) : null;
+
+          if (!oldId && newId) {
+            changes.push({
+              month: m,
+              category: cat,
+              grade: `${g}학년`,
+              oldWinner: null,
+              newWinner: newW,
+              type: 'NEWLY_SELECTED',
+              reason: newW.comparedMonth
+                ? `직전월 미응시로 누락되었던 ${newW.comparedMonth} 유효기록(${newW.prevSpeed}타) 소급 반영으로 신규 선정 (+${newW.value}타)`
+                : '소급 계산 적용으로 신규 선정'
+            });
+          } else if (oldId && newId && oldId !== newId) {
+            changes.push({
+              month: m,
+              category: cat,
+              grade: `${g}학년`,
+              oldWinner: oldW,
+              newWinner: newW,
+              type: 'NEW_WINNER',
+              reason: newW.comparedMonth
+                ? `${newW.name} 학생의 직전 응시(${newW.comparedMonth}, ${newW.prevSpeed}타) 소급 적용 결과, 향상도(+${newW.value}타)가 더 높아 기존 1위(${oldW.name})에서 교체`
+                : '소급 계산 및 전체 연쇄 배정에 따른 1위 교체'
+            });
+          } else if (oldId && newId && oldId === newId && oldW.value !== newW.value) {
+            changes.push({
+              month: m,
+              category: cat,
+              grade: `${g}학년`,
+              oldWinner: oldW,
+              newWinner: newW,
+              type: 'VALUE_CHANGED',
+              reason: `수상자는 동일하나 소급 기준월(${newW.comparedMonth || '이전'} ${newW.prevSpeed}타 ➡️ ${m} ${newW.currentSpeed}타)이 정상 적용되어 향상도 수치 갱신 (+${oldW.value}타 ➡️ +${newW.value}타)`
+            });
+          }
+        });
+      });
+    });
+
+    return changes;
+  }, [oldMonthlyHistory, monthlyDataHistory, sortedMonths]);
+
+  // 🟢 3. CUMULATIVE PERIODIC MAIN AWARDS (명예의 전당: 전 기간 5월~10월)
+  // 최초 기록: 무조건 5월, 없으면 6월, 없으면 7월... (학생이 최초 응시한 타수 고정)
+  // 최고 향상: 전 기간 중 최고 타수 - 최초 기록
   const cumulativeFinalAwards = useMemo(() => {
     const studentIds = Array.from(new Set([...englishDb.map(r => r.studentId), ...koreanDb.map(r => r.studentId)]));
 
     const korSpeeds: { studentId: string; name: string; department: string; grade: string; value: number }[] = [];
     const engSpeeds: typeof korSpeeds = [];
-    const korGrowths: typeof korSpeeds = [];
-    const engGrowths: typeof korSpeeds = [];
+    const korGrowths: { 
+      studentId: string; 
+      name: string; 
+      department: string; 
+      grade: string; 
+      value: number;
+      initialMonth?: string;
+      initialSpeed?: number;
+      maxSpeed?: number;
+    }[] = [];
+    const engGrowths: typeof korGrowths = [];
 
     studentIds.forEach(sid => {
       const cleanId = cleanStudentId(sid);
-      const sKor = koreanDb.filter(r => cleanStudentId(r.studentId) === cleanId).sort((a,b) => getMonthNumber(a.month) - getMonthNumber(b.month));
-      const sEng = englishDb.filter(r => cleanStudentId(r.studentId) === cleanId).sort((a,b) => getMonthNumber(a.month) - getMonthNumber(b.month));
+      const sKor = koreanDb
+        .filter(r => cleanStudentId(r.studentId) === cleanId)
+        .sort((a,b) => getMonthNumber(a.month) - getMonthNumber(b.month));
+      const sEng = englishDb
+        .filter(r => cleanStudentId(r.studentId) === cleanId)
+        .sort((a,b) => getMonthNumber(a.month) - getMonthNumber(b.month));
 
-      const info = parseStudentIdInfo(sid);
-
-      if (sKor.length > 0) {
-        const maxVal = Math.max(...sKor.map(r => r.speed));
-        const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(sid, sKor[0].grade, sKor[0].department);
+      // Korean
+      const validKor = sKor.filter(r => r.speed > 0);
+      if (validKor.length > 0) {
+        const maxVal = Math.max(...validKor.map(r => r.speed));
+        const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(sid, validKor[0].grade, validKor[0].department);
 
         korSpeeds.push({
           studentId: sid,
-          name: sKor[0].name,
+          name: validKor[0].name,
           department: rDept,
           grade: rGrade,
           value: maxVal
         });
 
-        if (sKor.length >= 2) {
-          const minSpeed = Math.min(...sKor.map(r => r.speed));
-          const maxSpeed = Math.max(...sKor.map(r => r.speed));
-          const improvement = maxSpeed - minSpeed;
+        // 명예의 전당 최초 기록: 5월, 없으면 6월, 없으면 7월... (validKor[0] 유효 타수 고정)
+        // 최고 향상: 전 기간 중 최고 타수 - 최초 기록
+        if (validKor.length >= 2) {
+          const initialRecord = validKor[0];
+          const initialSpeed = initialRecord.speed;
+          const maxSpeed = maxVal;
+          const improvement = maxSpeed - initialSpeed;
           if (improvement > 0) {
             korGrowths.push({
               studentId: sid,
-              name: sKor[0].name,
+              name: validKor[0].name,
               department: rDept,
               grade: rGrade,
-              value: improvement
+              value: improvement,
+              initialMonth: initialRecord.month,
+              initialSpeed,
+              maxSpeed
             });
           }
         }
       }
 
-      if (sEng.length > 0) {
-        const maxVal = Math.max(...sEng.map(r => r.speed));
-        const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(sid, sEng[0].grade, sEng[0].department);
+      // English
+      const validEng = sEng.filter(r => r.speed > 0);
+      if (validEng.length > 0) {
+        const maxVal = Math.max(...validEng.map(r => r.speed));
+        const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(sid, validEng[0].grade, validEng[0].department);
 
         engSpeeds.push({
           studentId: sid,
-          name: sEng[0].name,
+          name: validEng[0].name,
           department: rDept,
           grade: rGrade,
           value: maxVal
         });
 
-        if (sEng.length >= 2) {
-          const minSpeed = Math.min(...sEng.map(r => r.speed));
-          const maxSpeed = Math.max(...sEng.map(r => r.speed));
-          const improvement = maxSpeed - minSpeed;
+        // 명예의 전당 최초 기록: 5월, 없으면 6월, 없으면 7월... (validEng[0] 유효 타수 고정)
+        // 최고 향상: 전 기간 중 최고 타수 - 최초 기록
+        if (validEng.length >= 2) {
+          const initialRecord = validEng[0];
+          const initialSpeed = initialRecord.speed;
+          const maxSpeed = maxVal;
+          const improvement = maxSpeed - initialSpeed;
           if (improvement > 0) {
             engGrowths.push({
               studentId: sid,
-              name: sEng[0].name,
+              name: validEng[0].name,
               department: rDept,
               grade: rGrade,
-              value: improvement
+              value: improvement,
+              initialMonth: initialRecord.month,
+              initialSpeed,
+              maxSpeed
             });
           }
         }
       }
     });
 
-    const getTopPerGrade = (list: typeof korSpeeds) => {
-      const result: typeof korSpeeds = [];
+    const getTopPerGrade = (list: any[]) => {
+      const result: any[] = [];
       const grades = ['1', '2', '3'];
       grades.forEach(g => {
         const sortedForGrade = list
@@ -1454,13 +1698,111 @@ export function TeacherAnalytics({
               <div className="bg-amber-50/50 border border-amber-200/65 rounded-2xl p-5 space-y-2 text-xs">
                 <span className="font-black text-amber-850 flex items-center gap-1.5 uppercase">
                   <Star className="h-4 w-4 text-amber-600 animate-spin" />
-                  ★ 월간 MVP 선정 방식
+                  ★ 월간 MVP 선정 방식 & 향상도 소급 적용 로직
                 </span>
                 <p className="text-[11.2px] text-amber-800 font-medium leading-relaxed">
                   월간 MVP는 <strong>이전 달에 동일한 분야에서 수상한 이력이 있는 경우 해당 분야 순위권에서 제외</strong>됩니다. (단, 다른 분야에서는 수상할 수 있습니다.)
-                  또한 같은 달에는 한 명의 학생이 여러 분야의 MVP를 중복하여 수상할 수 없습니다.
-                  아래에서 월(5월~10월)을 누르시면 해당 월의 <strong>MVP 선정 학생 6명</strong> 및 제외 학생(사유 포함)의 명단을 확인하실 수 있습니다.
+                  또한 같은 달에는 한 명의 학생이 여러 분야의 MVP를 중복하여 수상할 수 없습니다.<br/>
+                  💡 <strong>최고 향상도 산정 방식:</strong> 중간에 결시하더라도 직전 1달 전이 아닌, <strong>가장 최근에 응시했던 직전 유효 기록까지 자동으로 소급 비교</strong>하여 계산됩니다.
                 </p>
+              </div>
+
+              {/* 🚀 MVP Change Diff Report Section */}
+              <div className="bg-gradient-to-r from-violet-50 to-indigo-50/70 border border-violet-200/80 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-3">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5 pb-2 border-b border-violet-100">
+                  <div className="flex items-center gap-2">
+                    <span className="p-1.5 bg-violet-600 text-white rounded-xl shadow-xs">
+                      <Sparkles className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <h4 className="text-xs sm:text-sm font-black text-violet-950 flex items-center gap-2">
+                        직전 응시기록 소급 적용 결과: MVP 변동 분석 리포트
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-violet-200 text-violet-800">
+                          {mvpChanges.length > 0 ? `변동 ${mvpChanges.length}건 감지` : '기존과 일치'}
+                        </span>
+                      </h4>
+                      <p className="text-[11px] text-violet-750 font-medium">
+                        종전 단순 직전월(1개월 전) 비교 대비, 중간 결시자 소급 인정으로 MVP 명단이 변경/신규 선정된 학생 목록입니다.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setShowMvpChanges(prev => !prev)}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-violet-200 text-violet-750 text-xs font-bold hover:bg-violet-100/60 transition-colors shrink-0 flex items-center gap-1 shadow-2xs"
+                  >
+                    {showMvpChanges ? '리포트 접기 ▲' : '변동 학생 목록 보기 ▼'}
+                  </button>
+                </div>
+
+                {showMvpChanges && (
+                  <div className="space-y-2.5 pt-1 animate-fade-in">
+                    {mvpChanges.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-white/80 border border-violet-150 text-center text-xs text-stone-500 font-medium">
+                        ✨ 직전 응시기록 소급 적용 시 기존 MVP 수상자와 동일하여 변동된 학생이 없습니다.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {mvpChanges.map((change, cIdx) => {
+                          const isNew = change.type === 'NEWLY_SELECTED';
+                          const isReplace = change.type === 'NEW_WINNER';
+                          
+                          return (
+                            <div 
+                              key={cIdx} 
+                              className={`p-3.5 rounded-xl bg-white border ${
+                                isReplace 
+                                  ? 'border-amber-200 shadow-amber-50/50' 
+                                  : isNew 
+                                    ? 'border-emerald-200 shadow-emerald-50/50' 
+                                    : 'border-indigo-200 shadow-indigo-50/50'
+                              } shadow-xs space-y-2 text-xs`}
+                            >
+                              <div className="flex justify-between items-center">
+                                <span className="flex items-center gap-1.5 font-black text-stone-850 text-xs">
+                                  <span className="px-2 py-0.5 rounded-md bg-stone-100 border border-stone-200 text-[10px] text-stone-700">
+                                    {change.month}
+                                  </span>
+                                  <span>{change.category}</span>
+                                  <span className="text-violet-700">({change.grade})</span>
+                                </span>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                                  isReplace 
+                                    ? 'bg-amber-100 text-amber-800 border border-amber-200' 
+                                    : isNew 
+                                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' 
+                                      : 'bg-blue-100 text-blue-800 border border-blue-200'
+                                }`}>
+                                  {isReplace ? '🔄 1위 교체' : isNew ? '✨ 신규 선정' : '📈 수치 갱신'}
+                                </span>
+                              </div>
+
+                              <div className="p-2 rounded-lg bg-stone-50/90 border border-stone-200/70 space-y-1.5">
+                                {change.oldWinner && (
+                                  <div className="flex justify-between items-center text-[11px] text-stone-500">
+                                    <span>기존: <span className="line-through font-semibold text-stone-600">{change.oldWinner.name}</span> ({change.oldWinner.department})</span>
+                                    <span className="font-mono text-stone-450 line-through">+{change.oldWinner.value}타</span>
+                                  </div>
+                                )}
+                                {change.newWinner && (
+                                  <div className="flex justify-between items-center text-xs font-bold text-stone-900">
+                                    <span className="text-emerald-700 flex items-center gap-1">
+                                      👉 신규 MVP: <strong>{change.newWinner.name}</strong> ({change.newWinner.department})
+                                    </span>
+                                    <span className="font-mono text-emerald-600 font-extrabold text-sm">+{change.newWinner.value}타</span>
+                                  </div>
+                                )}
+                              </div>
+
+                              <p className="text-[10.5px] text-stone-500 leading-relaxed font-medium bg-stone-50/60 p-2 rounded-lg border border-stone-150">
+                                📌 <strong>사유:</strong> {change.reason}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Month Select Buttons */}
@@ -1574,7 +1916,9 @@ export function TeacherAnalytics({
                                     </div>
                                     <span className="text-right">
                                       <strong className="font-mono text-sm text-emerald-600 block">+{w.value}타 ▲</strong>
-                                      <span className="text-[9px] text-stone-400 font-mono">시작대비 우상향</span>
+                                      <span className="text-[9.5px] text-emerald-700 font-medium block">
+                                        {w.comparedMonth ? `${w.comparedMonth}(${w.prevSpeed}타) 대비` : '직전 응시대비'}
+                                      </span>
                                     </span>
                                   </div>
                                 ))
@@ -1635,7 +1979,9 @@ export function TeacherAnalytics({
                                     </div>
                                     <span className="text-right">
                                       <strong className="font-mono text-sm text-emerald-600 block">+{w.value}타 ▲</strong>
-                                      <span className="text-[9px] text-stone-400 font-mono">시작대비 우상향</span>
+                                      <span className="text-[9.5px] text-emerald-700 font-medium block">
+                                        {w.comparedMonth ? `${w.comparedMonth}(${w.prevSpeed}타) 대비` : '직전 응시대비'}
+                                      </span>
                                     </span>
                                   </div>
                                 ))
@@ -1668,8 +2014,8 @@ export function TeacherAnalytics({
                                 <span className={isPastWinner ? 'line-through text-stone-400' : 'text-stone-800'}>{c.name}({c.studentId})</span>
                               </span>
                               <div className="flex items-center gap-2">
-                                <span className="font-mono text-amber-700 font-bold">{c.value}타</span>
-                                {isPastWinner && <span className="text-[9px] bg-slate-100 text-slate-500 font-bold border rounded px-1">제외(기존 MVP)⏭️</span>}
+                                <span className="font-mono text-rose-600 font-bold">{c.value}타</span>
+                                {isPastWinner && <span className="text-[9px] bg-slate-100 text-slate-500 font-bold border rounded px-1">제외(기존 MVP) ⏭️</span>}
                                 {isMatchedWinner && <span className="text-[9px] bg-indigo-100 text-indigo-700 font-black border border-indigo-200 rounded px-1">🏆선정</span>}
                               </div>
                             </div>
@@ -1710,7 +2056,7 @@ export function TeacherAnalytics({
                     <div className="bg-white rounded-2xl border border-stone-200/60 p-5 space-y-3.5 shadow-2xs">
                       <h4 className="text-xs font-black text-stone-850 border-b pb-2 flex justify-between items-center">
                         <span>한글 타자 최고 향상 후보 (Top 5)</span>
-                        <span className="text-[9.2px] text-stone-450 font-bold">당월 - 전월</span>
+                        <span className="text-[9.2px] text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">당월 - 직전 응시월 소급</span>
                       </h4>
                       <div className="space-y-2">
                         {selectedMonth === '5월' ? (
@@ -1729,7 +2075,10 @@ export function TeacherAnalytics({
                                   <span className={isPastWinner ? 'line-through text-stone-400' : 'text-stone-800'}>{c.name}({c.studentId})</span>
                                 </span>
                                 <div className="flex items-center gap-2">
-                                  <span className="font-mono text-emerald-600 font-bold">+{c.value}타 성장</span>
+                                  <div className="text-right">
+                                    <span className="font-mono text-emerald-600 font-bold block">+{c.value}타 성장</span>
+                                    {c.comparedMonth && <span className="text-[9px] text-stone-400 font-mono block">({c.comparedMonth} {c.prevSpeed}타 대비)</span>}
+                                  </div>
                                   {isPastWinner && <span className="text-[9px] bg-slate-100 text-slate-500 font-bold border rounded px-1">제외(기존 MVP)⏭️</span>}
                                   {isMatchedWinner && <span className="text-[9px] bg-indigo-100 text-indigo-700 font-black border border-indigo-200 rounded px-1">🏆선정</span>}
                                 </div>
@@ -1744,7 +2093,7 @@ export function TeacherAnalytics({
                     <div className="bg-white rounded-2xl border border-stone-200/60 p-5 space-y-3.5 shadow-2xs">
                       <h4 className="text-xs font-black text-stone-850 border-b pb-2 flex justify-between items-center">
                         <span>영어 타자 최고 향상 후보 (Top 5)</span>
-                        <span className="text-[9.2px] text-stone-450 font-bold">당월 - 전월</span>
+                        <span className="text-[9.2px] text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">당월 - 직전 응시월 소급</span>
                       </h4>
                       <div className="space-y-2">
                         {selectedMonth === '5월' ? (
@@ -1763,7 +2112,10 @@ export function TeacherAnalytics({
                                   <span className={isPastWinner ? 'line-through text-stone-400' : 'text-stone-800'}>{c.name}({c.studentId})</span>
                                 </span>
                                 <div className="flex items-center gap-2">
-                                  <span className="font-mono text-emerald-600 font-bold">+{c.value}타 성장</span>
+                                  <div className="text-right">
+                                    <span className="font-mono text-emerald-600 font-bold block">+{c.value}타 성장</span>
+                                    {c.comparedMonth && <span className="text-[9px] text-stone-400 font-mono block">({c.comparedMonth} {c.prevSpeed}타 대비)</span>}
+                                  </div>
                                   {isPastWinner && <span className="text-[9px] bg-slate-100 text-slate-500 font-bold border rounded px-1">제외(기존 MVP)⏭️</span>}
                                   {isMatchedWinner && <span className="text-[9px] bg-indigo-100 text-indigo-700 font-black border border-indigo-200 rounded px-1">🏆선정</span>}
                                 </div>
@@ -1796,7 +2148,8 @@ export function TeacherAnalytics({
                   </span>
                   <h3 className="text-xl sm:text-2xl font-black tracking-tight">명예의 전당</h3>
                   <p className="text-slate-300 text-xs max-w-2xl leading-relaxed font-medium">
-                    2026학년도 타자 챌린지 각 분야 최고 학생을 선발합니다.
+                    2026학년도 타자 챌린지 각 분야 최고 학생을 선발합니다.<br/>
+                    💡 <strong>최고 향상 산정 방식:</strong> 최초 기록은 5월(미응시 시 6월/7월 등 최초 응시 기록)으로 고정되며, 이후 타수가 낮아지더라도 최초 기록은 변경되지 않습니다. 전 기간 중 학생의 최고 타수에서 최초 기록을 차감하여 최고 향상 학생을 선정합니다.
                   </p>
                 </div>
               </div>
@@ -1853,7 +2206,9 @@ export function TeacherAnalytics({
                           </div>
                           <span className="text-right">
                             <strong className="font-mono text-sm text-emerald-600 block">+{s.value}타 ▲</strong>
-                            <span className="text-[9px] text-stone-400 font-mono">시작대비 우상향</span>
+                            <span className="text-[9.5px] text-emerald-750 font-medium block">
+                              {s.initialMonth} 최초({s.initialSpeed}타) ➡️ 최고({s.maxSpeed}타)
+                            </span>
                           </span>
                         </div>
                       ))
@@ -1910,7 +2265,9 @@ export function TeacherAnalytics({
                           </div>
                           <span className="text-right">
                             <strong className="font-mono text-sm text-emerald-600 block">+{s.value}타 ▲</strong>
-                            <span className="text-[9px] text-stone-400 font-mono">시작대비 우상향</span>
+                            <span className="text-[9.5px] text-emerald-750 font-medium block">
+                              {s.initialMonth} 최초({s.initialSpeed}타) ➡️ 최고({s.maxSpeed}타)
+                            </span>
                           </span>
                         </div>
                       ))
