@@ -696,77 +696,67 @@ export default function App() {
           };
         }).sort((a,b) => b.value - a.value);
 
-        // Kor Growth - 직전 유효 응시 기록 소급 비교 방식
+        // Kor Growth - 꾸준히 결시 없이 참석한 학생만 대상 (직전월 미응시 또는 0타/결시 시 향상도 0/제외)
         const rawKorGrowthCandidates: Winner[] = [];
         if (monthIdx > 0) {
-          const priorMonths = sortedMonths.slice(0, monthIdx).reverse();
+          const prevCalendarMonth = sortedMonths[monthIdx - 1];
           korThisMonth.forEach(curr => {
             if (curr.speed <= 0) return;
 
-            let prevRecord: TypingRecord | undefined;
-            for (const pm of priorMonths) {
-              const candidate = koreanDb.find(
-                r => r.month === pm && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId) && r.speed > 0
-              );
-              if (candidate) {
-                prevRecord = candidate;
-                break;
-              }
-            }
+            // 직전 월 기록 조회 (중간 결시 없이 연속 응시한 학생만)
+            const prevRecord = koreanDb.find(
+              r => r.month === prevCalendarMonth && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId)
+            );
 
-            if (prevRecord) {
-              const diff = curr.speed - prevRecord.speed;
-              if (diff > 0) {
-                const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
-                rawKorGrowthCandidates.push({
-                  studentId: curr.studentId,
-                  name: curr.name,
-                  grade: rGrade,
-                  department: rDept,
-                  value: diff,
-                  comparedMonth: prevRecord.month,
-                  prevSpeed: prevRecord.speed,
-                  currentSpeed: curr.speed
-                });
-              }
+            // 직전 월에 응시하지 않았거나 0타(결시)인 경우 향상도 대상 제외
+            if (!prevRecord || prevRecord.speed <= 0) return;
+
+            const diff = curr.speed - prevRecord.speed;
+            if (diff > 0) {
+              const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
+              rawKorGrowthCandidates.push({
+                studentId: curr.studentId,
+                name: curr.name,
+                grade: rGrade,
+                department: rDept,
+                value: diff,
+                comparedMonth: prevRecord.month,
+                prevSpeed: prevRecord.speed,
+                currentSpeed: curr.speed
+              });
             }
           });
         }
         rawKorGrowthCandidates.sort((a,b) => b.value - a.value);
 
-        // Eng Growth - 직전 유효 응시 기록 소급 비교 방식
+        // Eng Growth - 꾸준히 결시 없이 참석한 학생만 대상 (직전월 미응시 또는 0타/결시 시 향상도 0/제외)
         const rawEngGrowthCandidates: Winner[] = [];
         if (monthIdx > 0) {
-          const priorMonths = sortedMonths.slice(0, monthIdx).reverse();
+          const prevCalendarMonth = sortedMonths[monthIdx - 1];
           engThisMonth.forEach(curr => {
             if (curr.speed <= 0) return;
 
-            let prevRecord: TypingRecord | undefined;
-            for (const pm of priorMonths) {
-              const candidate = englishDb.find(
-                r => r.month === pm && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId) && r.speed > 0
-              );
-              if (candidate) {
-                prevRecord = candidate;
-                break;
-              }
-            }
+            // 직전 월 기록 조회 (중간 결시 없이 연속 응시한 학생만)
+            const prevRecord = englishDb.find(
+              r => r.month === prevCalendarMonth && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId)
+            );
 
-            if (prevRecord) {
-              const diff = curr.speed - prevRecord.speed;
-              if (diff > 0) {
-                const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
-                rawEngGrowthCandidates.push({
-                  studentId: curr.studentId,
-                  name: curr.name,
-                  grade: rGrade,
-                  department: rDept,
-                  value: diff,
-                  comparedMonth: prevRecord.month,
-                  prevSpeed: prevRecord.speed,
-                  currentSpeed: curr.speed
-                });
-              }
+            // 직전 월에 응시하지 않았거나 0타(결시)인 경우 향상도 대상 제외
+            if (!prevRecord || prevRecord.speed <= 0) return;
+
+            const diff = curr.speed - prevRecord.speed;
+            if (diff > 0) {
+              const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
+              rawEngGrowthCandidates.push({
+                studentId: curr.studentId,
+                name: curr.name,
+                grade: rGrade,
+                department: rDept,
+                value: diff,
+                comparedMonth: prevRecord.month,
+                prevSpeed: prevRecord.speed,
+                currentSpeed: curr.speed
+              });
             }
           });
         }
@@ -871,8 +861,23 @@ export default function App() {
         });
 
         // 명예의 전당 최초 기록: 5월, 없으면 6월, 없으면 7월... (validKor[0] 유효 타수 고정)
-        // 최고 향상: 전 기간 중 최고 타수 - 최초 기록
-        if (validKor.length >= 2) {
+        // 최고 향상: 꾸준히 결시 없이 참석한 학생만 대상 (중간에 결시 0타 또는 미응시가 껴있는 경우 제외)
+        const hasKorAbsence = sKor.some(r => r.speed <= 0);
+        const firstKorIdx = sortedMonths.indexOf(validKor[0].month);
+        const lastKorIdx = sortedMonths.indexOf(validKor[validKor.length - 1].month);
+        let hasKorGap = false;
+        if (firstKorIdx !== -1 && lastKorIdx !== -1) {
+          for (let mIdx = firstKorIdx; mIdx <= lastKorIdx; mIdx++) {
+            const m = sortedMonths[mIdx];
+            const rec = sKor.find(r => r.month === m);
+            if (!rec || rec.speed <= 0) {
+              hasKorGap = true;
+              break;
+            }
+          }
+        }
+
+        if (validKor.length >= 2 && !hasKorAbsence && !hasKorGap) {
           const initialRecord = validKor[0];
           const initialSpeed = initialRecord.speed;
           const maxSpeed = maxVal;
@@ -907,8 +912,23 @@ export default function App() {
         });
 
         // 명예의 전당 최초 기록: 5월, 없으면 6월, 없으면 7월... (validEng[0] 유효 타수 고정)
-        // 최고 향상: 전 기간 중 최고 타수 - 최초 기록
-        if (validEng.length >= 2) {
+        // 최고 향상: 꾸준히 결시 없이 참석한 학생만 대상 (중간에 결시 0타 또는 미응시가 껴있는 경우 제외)
+        const hasEngAbsence = sEng.some(r => r.speed <= 0);
+        const firstEngIdx = sortedMonths.indexOf(validEng[0].month);
+        const lastEngIdx = sortedMonths.indexOf(validEng[validEng.length - 1].month);
+        let hasEngGap = false;
+        if (firstEngIdx !== -1 && lastEngIdx !== -1) {
+          for (let mIdx = firstEngIdx; mIdx <= lastEngIdx; mIdx++) {
+            const m = sortedMonths[mIdx];
+            const rec = sEng.find(r => r.month === m);
+            if (!rec || rec.speed <= 0) {
+              hasEngGap = true;
+              break;
+            }
+          }
+        }
+
+        if (validEng.length >= 2 && !hasEngAbsence && !hasEngGap) {
           const initialRecord = validEng[0];
           const initialSpeed = initialRecord.speed;
           const maxSpeed = maxVal;
