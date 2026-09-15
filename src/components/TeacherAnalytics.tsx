@@ -91,6 +91,7 @@ export function TeacherAnalytics({
   const [activeTab, setActiveTab] = useState<ActiveTab>('integrated_stats');
   const [selectedMonth, setSelectedMonth] = useState<string>('6월');
   const [showMvpChanges, setShowMvpChanges] = useState<boolean>(true);
+  const [mvpBaselineMode, setMvpBaselineMode] = useState<'original' | 'retroactive'>('original');
 
   // Bottom student grid lookup filters
   const [filterGrade, setFilterGrade] = useState<string>('all');
@@ -511,16 +512,17 @@ export function TeacherAnalytics({
     };
   }, [studentCertificates]);
 
+  // Category helper for MVP reasons
+  const getCategoryFromReason = (reason: string): string => {
+    if (reason.includes('한글 최고 속도')) return '한글 최고 속도';
+    if (reason.includes('영어 최고 속도')) return '영어 최고 속도';
+    if (reason.includes('한글 최고 향상도') || reason.includes('한글 최고 향상')) return '한글 최고 향상도';
+    if (reason.includes('영어 최고 향상도') || reason.includes('영어 최고 향상')) return '영어 최고 향상도';
+    return '';
+  };
+
   // 🟡 2. MONTHLY SNACK AWARDS ENGINE (CHRONOLOGICAL PREV-EXCLUSION BLACKLIST)
   const monthlyDataHistory = useMemo(() => {
-    const getCategoryFromReason = (reason: string): string => {
-      if (reason.includes('한글 최고 속도')) return '한글 최고 속도';
-      if (reason.includes('영어 최고 속도')) return '영어 최고 속도';
-      if (reason.includes('한글 최고 향상도') || reason.includes('한글 최고 향상')) return '한글 최고 향상도';
-      if (reason.includes('영어 최고 향상도') || reason.includes('영어 최고 향상')) return '영어 최고 향상도';
-      return '';
-    };
-
     const historyMap: {
       [month: string]: {
         winners: { 
@@ -736,8 +738,7 @@ export function TeacherAnalytics({
     return historyMap;
   }, [englishDb, koreanDb, sortedMonths, mvpLocks, frozenMvpWinners]);
 
-  // 🟡 2-B. OLD MONTHLY SNACK AWARDS (STRICT 1-MONTH-PRIOR ONLY) FOR CHANGE REPORT
-  // 🟡 2-B. OLD MONTHLY SNACK AWARDS (RETROACTIVE LOOKBACK PAST ABSENCES) FOR CHANGE REPORT
+  // 🟡 2-B. OLD MONTHLY MVP BASELINE (기존 마감 당시 전전 기준 or 직전 소급 방식) FOR CHANGE REPORT
   const oldMonthlyHistory = useMemo(() => {
     const historyMap: {
       [month: string]: {
@@ -748,6 +749,18 @@ export function TeacherAnalytics({
     const cumulativeSnackWinners = new Set<string>();
 
     sortedMonths.forEach((month, monthIdx) => {
+      // 1) 만약 당시 마감(frozen) 스냅샷 데이터가 남아있다면 최우선 사용
+      if (frozenMvpWinners && frozenMvpWinners[month] && frozenMvpWinners[month].length > 0) {
+        historyMap[month] = { winners: frozenMvpWinners[month] };
+        frozenMvpWinners[month].forEach(w => {
+          const cleanId = cleanStudentId(w.studentId);
+          const cat = getCategoryFromReason(w.reason);
+          if (cat) cumulativeSnackWinners.add(cleanId + "_" + cat);
+        });
+        return;
+      }
+
+      // 2) 마감이 해제되어 스냅샷이 지워진 경우: 선택된 baselineMode에 따라 재현
       const korThisMonth = koreanDb.filter(r => r.month === month);
       const engThisMonth = englishDb.filter(r => r.month === month);
 
@@ -761,57 +774,90 @@ export function TeacherAnalytics({
         return { studentId: r.studentId, name: r.name, grade: rGrade, department: rDept, value: r.speed };
       }).sort((a,b) => b.value - a.value);
 
-      // 종전 소급 방식: 직전 유효 응시 기록을 거슬러 올라가며 계산 (결시 건너뛰기 허용)
       const rawKorGrowthCandidates: Winner[] = [];
-      if (monthIdx > 0) {
-        const priorMonths = sortedMonths.slice(0, monthIdx).reverse();
-        korThisMonth.forEach(curr => {
-          if (curr.speed <= 0) return;
-          let prevRecord: TypingRecord | undefined;
-          for (const pm of priorMonths) {
-            const candidate = koreanDb.find(
-              r => r.month === pm && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId) && r.speed > 0
-            );
-            if (candidate) {
-              prevRecord = candidate;
-              break;
-            }
-          }
-          if (prevRecord) {
-            const diff = curr.speed - prevRecord.speed;
-            if (diff > 0) {
-              const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
-              rawKorGrowthCandidates.push({ studentId: curr.studentId, name: curr.name, grade: rGrade, department: rDept, value: diff });
-            }
-          }
-        });
-      }
-      rawKorGrowthCandidates.sort((a,b) => b.value - a.value);
-
       const rawEngGrowthCandidates: Winner[] = [];
+
       if (monthIdx > 0) {
-        const priorMonths = sortedMonths.slice(0, monthIdx).reverse();
-        engThisMonth.forEach(curr => {
-          if (curr.speed <= 0) return;
-          let prevRecord: TypingRecord | undefined;
-          for (const pm of priorMonths) {
-            const candidate = englishDb.find(
-              r => r.month === pm && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId) && r.speed > 0
+        if (mvpBaselineMode === 'original') {
+          // 🏆 기존 최초 마감(전전) 기준: 소급 없이 직전 1달 전(sortedMonths[monthIdx - 1]) 단순 비교
+          const prevCalendarMonth = sortedMonths[monthIdx - 1];
+
+          korThisMonth.forEach(curr => {
+            if (curr.speed <= 0) return;
+            const prevRecord = koreanDb.find(
+              r => r.month === prevCalendarMonth && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId)
             );
-            if (candidate) {
-              prevRecord = candidate;
-              break;
+            if (prevRecord) {
+              const diff = curr.speed - prevRecord.speed;
+              if (diff > 0) {
+                const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
+                rawKorGrowthCandidates.push({ studentId: curr.studentId, name: curr.name, grade: rGrade, department: rDept, value: diff });
+              }
             }
-          }
-          if (prevRecord) {
-            const diff = curr.speed - prevRecord.speed;
-            if (diff > 0) {
-              const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
-              rawEngGrowthCandidates.push({ studentId: curr.studentId, name: curr.name, grade: rGrade, department: rDept, value: diff });
+          });
+
+          engThisMonth.forEach(curr => {
+            if (curr.speed <= 0) return;
+            const prevRecord = englishDb.find(
+              r => r.month === prevCalendarMonth && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId)
+            );
+            if (prevRecord) {
+              const diff = curr.speed - prevRecord.speed;
+              if (diff > 0) {
+                const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
+                rawEngGrowthCandidates.push({ studentId: curr.studentId, name: curr.name, grade: rGrade, department: rDept, value: diff });
+              }
             }
-          }
-        });
+          });
+        } else {
+          // 🔄 직전 소급 방식: 결시를 건너뛰고 직전 유효 응시 기록까지 거슬러 올라감
+          const priorMonths = sortedMonths.slice(0, monthIdx).reverse();
+
+          korThisMonth.forEach(curr => {
+            if (curr.speed <= 0) return;
+            let prevRecord: TypingRecord | undefined;
+            for (const pm of priorMonths) {
+              const candidate = koreanDb.find(
+                r => r.month === pm && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId) && r.speed > 0
+              );
+              if (candidate) {
+                prevRecord = candidate;
+                break;
+              }
+            }
+            if (prevRecord) {
+              const diff = curr.speed - prevRecord.speed;
+              if (diff > 0) {
+                const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
+                rawKorGrowthCandidates.push({ studentId: curr.studentId, name: curr.name, grade: rGrade, department: rDept, value: diff });
+              }
+            }
+          });
+
+          engThisMonth.forEach(curr => {
+            if (curr.speed <= 0) return;
+            let prevRecord: TypingRecord | undefined;
+            for (const pm of priorMonths) {
+              const candidate = englishDb.find(
+                r => r.month === pm && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId) && r.speed > 0
+              );
+              if (candidate) {
+                prevRecord = candidate;
+                break;
+              }
+            }
+            if (prevRecord) {
+              const diff = curr.speed - prevRecord.speed;
+              if (diff > 0) {
+                const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
+                rawEngGrowthCandidates.push({ studentId: curr.studentId, name: curr.name, grade: rGrade, department: rDept, value: diff });
+              }
+            }
+          });
+        }
       }
+
+      rawKorGrowthCandidates.sort((a,b) => b.value - a.value);
       rawEngGrowthCandidates.sort((a,b) => b.value - a.value);
 
       const selectedWinners: { studentId: string; name: string; department: string; grade: string; reason: string; value: number }[] = [];
@@ -853,9 +899,9 @@ export function TeacherAnalytics({
     });
 
     return historyMap;
-  }, [koreanDb, englishDb, sortedMonths]);
+  }, [koreanDb, englishDb, sortedMonths, frozenMvpWinners, mvpBaselineMode]);
 
-  // 🟡 2-C. MVP LIST CHANGE DIFF REPORT (소급 방식 vs 결시 제외 연속 응시 방식 비교)
+  // 🟡 2-C. MVP LIST CHANGE DIFF REPORT (기존 마감/소급 기준 vs 결시 제외 연속 응시 방식 비교)
   const mvpChanges = useMemo(() => {
     const changes: {
       month: string;
@@ -866,6 +912,9 @@ export function TeacherAnalytics({
       type: 'NEW_WINNER' | 'NEWLY_SELECTED' | 'VALUE_CHANGED' | 'REMOVED';
       reason: string;
     }[] = [];
+
+    const isOriginalMode = mvpBaselineMode === 'original';
+    const baselineLabel = isOriginalMode ? '기존 마감 당시' : '직전 소급 방식';
 
     sortedMonths.forEach(m => {
       const oldMonth = oldMonthlyHistory[m];
@@ -894,7 +943,7 @@ export function TeacherAnalytics({
               oldWinner: null,
               newWinner: newW,
               type: 'NEWLY_SELECTED',
-              reason: `직전월 정상 연속 응시 및 연쇄 배정에 따라 신규 선정 (+${newW.value}타)`
+              reason: `${baselineLabel}에는 미선정 상태였으나, 직전월 정상 연속 응시 및 신규 기준 적용에 따라 신규 선정 (+${newW.value}타)`
             });
           } else if (oldId && newId && oldId !== newId) {
             changes.push({
@@ -904,7 +953,7 @@ export function TeacherAnalytics({
               oldWinner: oldW,
               newWinner: newW,
               type: 'NEW_WINNER',
-              reason: `기존 1위(${oldW.name})의 직전월 결시로 인한 제외 또는 연속 응시 기준 순위 변동에 따라 ${newW.name} 학생(+${newW.value}타)으로 교체 선정`
+              reason: `${baselineLabel} 1위(${oldW.name}) 대비, 결시 제외·직전월 연속 응시 기준 적용에 따라 ${newW.name} 학생(+${newW.value}타)으로 교체 선정`
             });
           } else if (oldId && !newId) {
             changes.push({
@@ -914,7 +963,7 @@ export function TeacherAnalytics({
               oldWinner: oldW,
               newWinner: null,
               type: 'REMOVED',
-              reason: `기존 1위(${oldW.name})가 직전월 결시로 인해 향상도 산정 대상에서 제외됨 (해당 학년 연속 응시 유효 후보자 없음)`
+              reason: `${baselineLabel} 1위(${oldW.name})가 직전월 결시로 인해 향상도 산정 대상에서 제외됨 (해당 학년 연속 응시 유효 후보자 없음)`
             });
           } else if (oldId && newId && oldId === newId && oldW.value !== newW.value) {
             changes.push({
@@ -924,7 +973,7 @@ export function TeacherAnalytics({
               oldWinner: oldW,
               newWinner: newW,
               type: 'VALUE_CHANGED',
-              reason: `수상자는 동일하나 직전월(${newW.comparedMonth} ${newW.prevSpeed}타) 정상 연속 응시 기준으로 향상도 수치 재산정 (+${oldW.value}타 ➡️ +${newW.value}타)`
+              reason: `수상자는 동일하나 ${baselineLabel}(+${oldW.value}타) 대비 직전월(${newW.comparedMonth} ${newW.prevSpeed}타) 연속 응시 기준으로 수치 갱신 (+${newW.value}타)`
             });
           }
         });
@@ -932,7 +981,7 @@ export function TeacherAnalytics({
     });
 
     return changes;
-  }, [oldMonthlyHistory, monthlyDataHistory, sortedMonths]);
+  }, [oldMonthlyHistory, monthlyDataHistory, sortedMonths, mvpBaselineMode]);
 
   // 🟢 3. CUMULATIVE PERIODIC MAIN AWARDS (명예의 전당: 전 기간 5월~10월)
   // 최초 기록: 무조건 5월, 없으면 6월, 없으면 7월... (학생이 최초 응시한 타수 고정)
@@ -1753,37 +1802,92 @@ export function TeacherAnalytics({
               </div>
 
               {/* 🚀 MVP Change Diff Report Section */}
-              <div className="bg-gradient-to-r from-violet-50 to-indigo-50/70 border border-violet-200/80 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-3">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2.5 pb-2 border-b border-violet-100">
-                  <div className="flex items-center gap-2">
-                    <span className="p-1.5 bg-violet-600 text-white rounded-xl shadow-xs">
+              <div className="bg-gradient-to-r from-violet-50 via-purple-50/60 to-indigo-50/70 border border-violet-200/80 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-3.5">
+                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pb-3 border-b border-violet-150">
+                  <div className="flex items-center gap-2.5">
+                    <span className="p-2 bg-violet-600 text-white rounded-xl shadow-xs">
                       <Sparkles className="h-4 w-4" />
                     </span>
                     <div>
                       <h4 className="text-xs sm:text-sm font-black text-violet-950 flex items-center gap-2">
-                        결시 제외·연속 응시 기준 적용: MVP 변동 분석 리포트
+                        MVP 변동 분석 리포트
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-violet-200 text-violet-800">
-                          {mvpChanges.length > 0 ? `변동 ${mvpChanges.length}건 감지` : '기존과 일치'}
+                          {mvpChanges.length > 0 ? `변동 ${mvpChanges.length}건 감지` : '기준과 일치'}
                         </span>
                       </h4>
                       <p className="text-[11px] text-violet-750 font-medium">
-                        종전 소급 방식(결시 건너뛰기 허용) 대비, '결시 제외 및 직전월 연속 응시' 기준 적용 시 MVP 명단이 변경/제외/신규 선정된 학생 목록입니다.
+                        {mvpBaselineMode === 'original' 
+                          ? "선생님께서 마감하셨던 '기존 최초 마감(전전) 기준' 대비, 이번 '결시 제외 및 직전월 연속 응시' 기준 적용 시 바뀐 명단입니다."
+                          : "임시 테스트했던 '직전 소급 방식(결시 건너뛰기)' 대비, 이번 '결시 제외 및 직전월 연속 응시' 기준 적용 시 바뀐 명단입니다."}
                       </p>
                     </div>
                   </div>
-                  <button
-                    onClick={() => setShowMvpChanges(prev => !prev)}
-                    className="px-3 py-1.5 rounded-xl bg-white border border-violet-200 text-violet-750 text-xs font-bold hover:bg-violet-100/60 transition-colors shrink-0 flex items-center gap-1 shadow-2xs"
-                  >
-                    {showMvpChanges ? '리포트 접기 ▲' : '변동 학생 목록 보기 ▼'}
-                  </button>
+                  <div className="flex items-center gap-2 self-end sm:self-auto">
+                    <button
+                      onClick={() => setShowMvpChanges(prev => !prev)}
+                      className="px-3 py-1.5 rounded-xl bg-white border border-violet-200 text-violet-750 text-xs font-bold hover:bg-violet-100/60 transition-colors shrink-0 flex items-center gap-1 shadow-2xs"
+                    >
+                      {showMvpChanges ? '리포트 접기 ▲' : '변동 학생 목록 보기 ▼'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* 🔄 Baseline Selector & Explanatory Guidance */}
+                <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5 bg-white/70 backdrop-blur-xs p-2.5 rounded-xl border border-violet-150 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-violet-900 text-xs shrink-0 flex items-center gap-1">
+                      ⚖️ 비교 기준:
+                    </span>
+                    <div className="flex items-center p-0.5 bg-violet-100/80 rounded-lg border border-violet-200">
+                      <button
+                        onClick={() => setMvpBaselineMode('original')}
+                        className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition-all ${
+                          mvpBaselineMode === 'original'
+                            ? 'bg-violet-600 text-white shadow-xs'
+                            : 'text-violet-700 hover:text-violet-950'
+                        }`}
+                      >
+                        🏆 기존 최초 마감 기준 (전전 로직 / 스냅샷)
+                      </button>
+                      <button
+                        onClick={() => setMvpBaselineMode('retroactive')}
+                        className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition-all ${
+                          mvpBaselineMode === 'retroactive'
+                            ? 'bg-violet-600 text-white shadow-xs'
+                            : 'text-violet-700 hover:text-violet-950'
+                        }`}
+                      >
+                        🔄 직전 소급 방식 (결시 건너뛰기 허용)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="text-[11px] text-stone-500 font-medium">
+                    {mvpBaselineMode === 'original' ? (
+                      <span className="text-violet-800">
+                        ✨ <strong>전전 기준 적용 중:</strong> 마감 당시의 계산 공식(소급 전 단순 1달 전 비교)을 100% 재현하여 1:1 비교 중입니다.
+                      </span>
+                    ) : (
+                      <span className="text-stone-600">
+                        ℹ️ <strong>소급 방식 적용 중:</strong> 직전 유효 응시 기록까지 거슬러 올라가 비교했던 방식과 비교 중입니다.
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* 💡 Info Note regarding Google Sheets version history */}
+                <div className="px-3 py-2 bg-amber-50/80 border border-amber-200/70 rounded-xl text-[11px] text-amber-900 leading-relaxed flex items-start gap-2">
+                  <span className="text-amber-600 shrink-0 text-sm">💡</span>
+                  <div>
+                    <strong>기존 마감 기록 보존 안내:</strong> 선생님께서 마감을 해제하셨더라도 당시 마감되었던 <strong>'기존 최초 마감(전전) 기준'</strong>은 시스템에 보존 및 정확히 재현되어 안전하게 비교 분석하실 수 있습니다. (구글 시트 상단 메뉴 [파일 ➡️ 버전 기록 ➡️ 버전 기록 보기]에서 마감 직전 시점의 실제 저장 스냅샷 데이터도 확인하실 수 있습니다.)
+                  </div>
                 </div>
 
                 {showMvpChanges && (
                   <div className="space-y-2.5 pt-1 animate-fade-in">
                     {mvpChanges.length === 0 ? (
                       <div className="p-4 rounded-xl bg-white/80 border border-violet-150 text-center text-xs text-stone-500 font-medium">
-                        ✨ 결시 제외 기준 적용 시 기존 MVP 수상자와 동일하여 변동된 학생이 없습니다.
+                        ✨ 선택하신 비교 기준과 현재 신규 기준의 MVP 수상자가 동일하여 변동된 학생이 없습니다.
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
