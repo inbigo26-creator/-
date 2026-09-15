@@ -144,14 +144,13 @@ export function TeacherAnalytics({
     return Array.from(studentMap.values());
   }, [authDb, englishDb, koreanDb]);
 
-  // Months lists sorted chronologically
+  // Months lists sorted chronologically (5월~10월 총 6개월 챌린지 기준 보장)
   const sortedMonths = useMemo(() => {
-    const months = Array.from(new Set([...englishDb.map(r => r.month), ...koreanDb.map(r => r.month)]))
-      .filter(Boolean)
-      .sort((a, b) => getMonthNumber(a) - getMonthNumber(b));
-    
-    // Default fallback months if database is empty
-    return months.length > 0 ? months : ['5월', '6월', '7월', '8월', '9월', '10월'];
+    const baseChallengeMonths = ['5월', '6월', '7월', '8월', '9월', '10월'];
+    const dbMonths = Array.from(new Set([...englishDb.map(r => r.month), ...koreanDb.map(r => r.month)]))
+      .filter(Boolean);
+    const combined = Array.from(new Set([...baseChallengeMonths, ...dbMonths]));
+    return combined.sort((a, b) => getMonthNumber(a) - getMonthNumber(b));
   }, [englishDb, koreanDb]);
 
   // Automatically select a valid month if the initial '6월' doesn't exist
@@ -1977,7 +1976,7 @@ export function TeacherAnalytics({
                           : 'text-stone-500 hover:bg-stone-100 hover:text-stone-900 bg-white border border-stone-200/50'
                       }`}
                     >
-                      <span>{m}  MVP{idx === 0 && '(선배정)'}</span>
+                      <span>{m} MVP</span>
                       {isLocked && <span className="text-[10px]" title="마감 완료">🔒</span>}
                     </button>
                   );

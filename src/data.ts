@@ -29,6 +29,7 @@ export interface LevelRule {
 
 export interface StudentStats {
   history: { month: string; speed: number }[];
+  initialSpeed: number;
   latestSpeed: number;
   maxSpeed: number;
   growth: number;
@@ -658,20 +659,15 @@ export function calculateStudentStats(
   const targetIdNorm = norm(studentId);
 
   const history = allRecords
-    .filter((r) => norm(r.studentId) === targetIdNorm && r.type === type)
-    .map((r) => ({
-      month: r.month,
-      speed: r.speed
-    }))
-    // Sort by chronological timing if applicable, or keep spreadsheet ordering
-    .slice(-10); // Keep last 10 records for history view
+    .filter((r) => norm(r.studentId) === targetIdNorm && r.type === type && r.speed > 0)
+    .sort((a, b) => getMonthNumber(a.month) - getMonthNumber(b.month));
 
+  const initialSpeed = history.length > 0 ? history[0].speed : 0;
   const latestSpeed = history.length > 0 ? history[history.length - 1].speed : 0;
   const maxSpeed = history.length > 0 ? Math.max(...history.map((h) => h.speed)) : 0;
   
-  // Calculate improvement (growth): Max Speed minus the earliest recorded speed
-  const earliestSpeed = history.length > 0 ? history[0].speed : 0;
-  const growth = maxSpeed - earliestSpeed;
+  // Calculate improvement (growth): Max Speed minus the initial recorded speed
+  const growth = (initialSpeed > 0 && maxSpeed > 0) ? maxSpeed - initialSpeed : 0;
 
   // Filter levels for the target subject
   const subjectLabel = type === 'english' ? '영어' : '한글';
@@ -712,6 +708,7 @@ export function calculateStudentStats(
 
   return {
     history,
+    initialSpeed,
     latestSpeed,
     maxSpeed,
     growth,

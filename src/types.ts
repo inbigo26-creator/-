@@ -27,9 +27,10 @@ export interface LevelRule {
 
 export interface StudentStats {
   history: TypingRecord[];
+  initialSpeed: number; // 최초 기록
   latestSpeed: number;
   maxSpeed: number;
-  growth: number; // 이전 달 대비 성장량
+  growth: number; // 최고 - 최초 성장량
   currentLevel: string;
   nextLevel: string | null;
   nextLevelNeeded: number | null;

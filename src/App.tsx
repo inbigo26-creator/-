@@ -590,13 +590,15 @@ export default function App() {
     };
   }, [authDb, englishDb, koreanDb]);
 
-  // 🟢 1. Sort months chronologically
+  // 🟢 1. Sort months chronologically (5월~10월 총 6개월 챌린지 기준 보장)
   const sortedMonths = React.useMemo(() => {
-    const months = Array.from(new Set([
+    const baseChallengeMonths = ['5월', '6월', '7월', '8월', '9월', '10월'];
+    const dbMonths = Array.from(new Set([
       ...englishDb.map(r => r.month),
       ...koreanDb.map(r => r.month)
-    ]));
-    return months.sort((a,b) => getMonthNumber(a) - getMonthNumber(b));
+    ])).filter(Boolean);
+    const combined = Array.from(new Set([...baseChallengeMonths, ...dbMonths]));
+    return combined.sort((a, b) => getMonthNumber(a) - getMonthNumber(b));
   }, [englishDb, koreanDb]);
 
   // 🟢 2. Calculate Snack Award History Chronologically

@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { StudentStats } from '../types';
-import { Trophy, Flame, ChevronUp, ChevronDown, Award, Minus, Zap, Sprout } from 'lucide-react';
+import { Trophy, Award, Sprout } from 'lucide-react';
+import { getMonthNumber } from '../data';
 
 interface StudentCardsProps {
   stats: StudentStats;
@@ -15,39 +16,48 @@ interface StudentCardsProps {
   schoolAverage?: number;
 }
 
-const getRankColorClasses = (level: string) => {
-  const l = level.toLowerCase();
-  if (l.includes('gold')) {
-    return 'bg-amber-50 text-amber-700 border-amber-200 ring-amber-100';
-  }
-  if (l.includes('silver')) {
-    return 'bg-slate-100 text-slate-700 border-slate-200 ring-slate-100';
-  }
-  if (l.includes('bronze')) {
-    return 'bg-orange-50 text-orange-700 border-orange-200 ring-orange-100';
-  }
-  if (l.includes('platinum')) {
-    return 'bg-teal-50 text-teal-700 border-teal-200 ring-teal-100';
-  }
-  if (l.includes('diamond')) {
-    return 'bg-cyan-50 text-cyan-700 border-cyan-200 ring-cyan-100';
-  }
-  return 'bg-gray-50 text-gray-600 border-gray-200 ring-gray-50';
-};
-
 export const StudentStatsCard: React.FC<StudentCardsProps> = ({ stats, title, type, gradeAverage, schoolAverage }) => {
-  const { latestSpeed, maxSpeed, growth, currentLevel, nextLevel, nextLevelNeeded, percentToNext } = stats;
-
-  const isPositiveGrowth = growth > 0;
-  const isNegativeGrowth = growth < 0;
-  const isZeroGrowth = growth === 0;
+  const { currentLevel, nextLevel, nextLevelNeeded, percentToNext } = stats;
 
   const isEnglish = type === 'english';
   const unit = '타/분';
 
+  // 1. Sort valid test records chronologically
+  const validHistory = useMemo(() => {
+    return (stats.history || [])
+      .filter(h => h && h.speed > 0)
+      .sort((a, b) => getMonthNumber(a.month) - getMonthNumber(b.month));
+  }, [stats.history]);
+
+  // 2. Determine 최초 기록 (첫 응시 기록) and 최고 기록
+  const initialRecord = validHistory.length > 0 ? validHistory[0] : null;
+  const initialSpeed = stats.initialSpeed > 0 ? stats.initialSpeed : (initialRecord ? initialRecord.speed : 0);
+  const maxSpeed = stats.maxSpeed > 0 ? stats.maxSpeed : (validHistory.length > 0 ? Math.max(...validHistory.map(h => h.speed)) : 0);
+
+  // 3. 성장 = 최고 - 최초 (수식 설명 문구 없이 수치만 계산)
+  const hasValidGrowth = initialSpeed > 0 && maxSpeed > 0;
+  const growth = hasValidGrowth ? (maxSpeed - initialSpeed) : 0;
+  const isPositiveGrowth = hasValidGrowth && growth > 0;
+  const isNegativeGrowth = hasValidGrowth && growth < 0;
+  const isZeroGrowth = hasValidGrowth && growth === 0;
+
+  // 4. 5월부터 10월까지의 6개월 챌린지 월 목록
+  const challengeMonths = ['5월', '6월', '7월', '8월', '9월', '10월'];
+
+  // 5. 각 월별 기록 맵 매핑
+  const monthlySpeedMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    validHistory.forEach(h => {
+      if (h.speed > 0) {
+        map[h.month] = h.speed;
+      }
+    });
+    return map;
+  }, [validHistory]);
+
   return (
     <div className="bg-white rounded-3xl p-6 shadow-sm border border-emerald-100 bg-linear-to-b from-white to-emerald-50/5 hover:shadow-md transition-shadow">
-      {/* Header section matching Sleek design exactly */}
+      {/* Header section */}
       <div className="flex justify-between items-start mb-6">
         <div>
           <h3 className={`font-bold text-xs uppercase tracking-wider mb-1 flex items-center gap-1 ${
@@ -73,50 +83,109 @@ export const StudentStatsCard: React.FC<StudentCardsProps> = ({ stats, title, ty
       </div>
 
       <div className="space-y-6">
-        {/* Stats segment with 3 columns */}
+        {/* Stats segment with 3 columns: 맨 왼쪽 최초 기록, 그 다음 최고 기록, 그 다음 성장 */}
         <div className="grid grid-cols-3 gap-3">
-          {/* Latest speed */}
+          {/* 1. 최초 기록 */}
           <div className="p-4 bg-stone-50 rounded-2xl border border-stone-100 text-center md:text-left">
-            <p className="text-[11px] text-stone-500 font-bold mb-1 uppercase tracking-wide">최신 기록</p>
+            <p className="text-[11px] text-stone-500 font-bold mb-1 uppercase tracking-wide">최초 기록</p>
             <p className="text-xl sm:text-2xl font-black text-slate-900 font-mono tracking-tight">
-              {latestSpeed}
-              <span className="text-[11px] font-normal text-stone-400 ml-0.5">{unit}</span>
+              {initialSpeed > 0 ? (
+                <>
+                  {initialSpeed}
+                  <span className="text-[11px] font-normal text-stone-400 ml-0.5">{unit}</span>
+                </>
+              ) : (
+                <span className="text-stone-400">-</span>
+              )}
             </p>
           </div>
 
-          {/* Highest speed */}
+          {/* 2. 최고 기록 */}
           <div className="p-4 bg-stone-50 rounded-2xl border border-stone-100 text-center md:text-left">
             <p className="text-[11px] text-stone-500 font-bold mb-1 uppercase tracking-wide inline-flex items-center gap-1">
               <Trophy className="h-3 w-3 text-amber-500 shrink-0" />
-              최고
+              최고 기록
             </p>
             <p className="text-xl sm:text-2xl font-black text-slate-900 font-mono tracking-tight">
-              {maxSpeed}
-              <span className="text-[11px] font-normal text-stone-400 ml-0.5">{unit}</span>
+              {maxSpeed > 0 ? (
+                <>
+                  {maxSpeed}
+                  <span className="text-[11px] font-normal text-stone-400 ml-0.5">{unit}</span>
+                </>
+              ) : (
+                <span className="text-stone-400">-</span>
+              )}
             </p>
           </div>
 
-          {/* Growth */}
+          {/* 3. 성장 (수식 멘트 없이 성장만 표시) */}
           <div className="p-4 bg-emerald-50 rounded-2xl border border-emerald-100/50 text-center md:text-left flex flex-col justify-between">
             <p className="text-[11px] text-emerald-700 font-bold mb-1 uppercase tracking-wide">성장</p>
-            {isPositiveGrowth && (
-              <p className="text-xl sm:text-2xl font-black text-emerald-600 font-mono tracking-tight">
-                +{growth}
-                <span className="text-[11px] font-bold ml-0.5">{unit}</span>
-              </p>
-            )}
-            {isNegativeGrowth && (
-              <p className="text-xl sm:text-2xl font-black text-rose-600 font-mono tracking-tight">
-                -{Math.abs(growth)}
-                <span className="text-[11px] font-bold ml-0.5">{unit}</span>
-              </p>
-            )}
-            {isZeroGrowth && (
+            {hasValidGrowth ? (
+              isPositiveGrowth ? (
+                <p className="text-xl sm:text-2xl font-black text-emerald-600 font-mono tracking-tight">
+                  +{growth}
+                  <span className="text-[11px] font-bold ml-0.5">{unit}</span>
+                </p>
+              ) : isNegativeGrowth ? (
+                <p className="text-xl sm:text-2xl font-black text-rose-600 font-mono tracking-tight">
+                  -{Math.abs(growth)}
+                  <span className="text-[11px] font-bold ml-0.5">{unit}</span>
+                </p>
+              ) : (
+                <p className="text-xl sm:text-2xl font-black text-slate-400 font-mono tracking-tight">
+                  0
+                  <span className="text-[11px] font-semibold ml-0.5">{unit}</span>
+                </p>
+              )
+            ) : (
               <p className="text-xl sm:text-2xl font-black text-slate-400 font-mono tracking-tight">
-                0
-                <span className="text-[11px] font-semibold ml-0.5">{unit}</span>
+                -
               </p>
             )}
+          </div>
+        </div>
+
+        {/* 6칸 월별 기록: 5월부터 10월까지, 결시는 그냥 - 로만 표시 */}
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-bold text-stone-500 uppercase tracking-wide">
+            월별 기록
+          </p>
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+            {challengeMonths.map(month => {
+              const speed = monthlySpeedMap[month];
+              const hasRecord = speed !== undefined && speed > 0;
+              const isHighest = hasRecord && maxSpeed > 0 && speed === maxSpeed;
+
+              return (
+                <div 
+                  key={month}
+                  className={`p-3 rounded-2xl border text-center transition-all ${
+                    hasRecord 
+                      ? 'bg-stone-50/80 border-stone-200/90 shadow-3xs' 
+                      : 'bg-stone-50/25 border-dashed border-stone-200/60'
+                  }`}
+                >
+                  <span className="text-[11px] font-bold text-stone-500 block mb-1">
+                    {month}
+                  </span>
+                  <div className="flex items-center justify-center font-mono">
+                    {hasRecord ? (
+                      <span className={`text-base sm:text-lg font-black tracking-tight ${
+                        isHighest ? 'text-amber-600' : 'text-slate-900'
+                      }`}>
+                        {speed}
+                        <span className="text-[10px] font-normal text-stone-400 ml-0.5">{unit}</span>
+                      </span>
+                    ) : (
+                      <span className="text-base sm:text-lg font-bold text-stone-350">
+                        -
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
