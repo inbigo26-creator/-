@@ -17,7 +17,7 @@ import {
   saveStudentPinToSpreadsheet
 } from './data';
 import { StudentAuth, TypingRecord, LevelRule, StudentStats } from './types';
-import { StudentStatsCard } from './components/StudentCards';
+import { StudentStatsCard, StudentMvpAward } from './components/StudentCards';
 import { TypingChart } from './components/TypingChart';
 import { AdminPanel } from './components/AdminPanel';
 import { GuideModal } from './components/GuideModal';
@@ -1966,7 +1966,7 @@ export default function App() {
                         </div>
 
                         {/* Month selector switcher tabs */}
-                        <div className="flex flex-wrap gap-1 bg-stone-50 border border-stone-150 p-1 rounded-xl">
+                        <div className="flex flex-nowrap overflow-x-auto gap-1 bg-stone-50 border border-stone-150 p-1 rounded-xl">
                           {sortedMonths.map((m) => {
                             const isSelected = activeHallMonth === m;
                             return (
@@ -1974,7 +1974,7 @@ export default function App() {
                                 key={m}
                                 type="button"
                                 onClick={() => setSelectedHallMonth(m)}
-                                className={`px-3 py-1.5 text-[10.5px] font-black rounded-lg transition-all cursor-pointer ${
+                                className={`px-2.5 sm:px-3 py-1.5 text-[10.5px] font-black rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                                   isSelected
                                     ? 'bg-rose-600 text-white shadow-3xs'
                                     : 'text-stone-500 hover:bg-stone-155 hover:text-stone-900 bg-white border border-stone-200/50'
@@ -2318,7 +2318,99 @@ export default function App() {
               );
             })()}
 
-              {studentTab === 'my_stats' && (
+              {studentTab === 'my_stats' && (() => {
+                const targetCleanId = cleanStudentId(studentSession.id);
+                const koreanMvpAwards: StudentMvpAward[] = [];
+                const englishMvpAwards: StudentMvpAward[] = [];
+
+                sortedMonths.forEach((m, mIdx) => {
+                  const winners = monthlySnackWinnersHistory[m]?.winners || [];
+                  winners.forEach(w => {
+                    if (cleanStudentId(w.studentId) !== targetCleanId) return;
+                    const isGrowth = w.reason.includes('향상');
+                    const comparedMonth = isGrowth
+                      ? (w.comparedMonth || (mIdx > 0 ? sortedMonths[mIdx - 1] : undefined))
+                      : undefined;
+
+                    if (w.reason.includes('한글')) {
+                      koreanMvpAwards.push({
+                        month: m,
+                        category: isGrowth ? 'growth' : 'speed',
+                        label: isGrowth ? '한글 최고 향상도 MVP' : '한글 최고 속도 MVP',
+                        value: w.value,
+                        comparedMonth
+                      });
+                    } else if (w.reason.includes('영어')) {
+                      englishMvpAwards.push({
+                        month: m,
+                        category: isGrowth ? 'growth' : 'speed',
+                        label: isGrowth ? '영어 최고 향상도 MVP' : '영어 최고 속도 MVP',
+                        value: w.value,
+                        comparedMonth
+                      });
+                    }
+                  });
+                });
+
+                const maxKorSpeed = studentSession.koreanStats.maxSpeed || 0;
+                const maxEngSpeed = studentSession.englishStats.maxSpeed || 0;
+
+                const korPoints = maxKorSpeed >= 350 ? 3 : maxKorSpeed >= 250 ? 2 : maxKorSpeed >= 150 ? 1 : 0;
+                const engPoints = maxEngSpeed >= 200 ? 3 : maxEngSpeed >= 150 ? 2 : maxEngSpeed >= 100 ? 1 : 0;
+                const finalPoints = Math.min(korPoints, engPoints);
+
+                const getSingleTierLabel = (pts: number) => {
+                  if (pts === 3) return '1급';
+                  if (pts === 2) return '2급';
+                  if (pts === 1) return '3급';
+                  return '미달 (꿈나무)';
+                };
+
+                const getSingleTierBadgeClass = (pts: number) => {
+                  if (pts === 3) return 'bg-amber-100 text-amber-800 border-amber-200';
+                  if (pts === 2) return 'bg-slate-200 text-slate-700 border-slate-300';
+                  if (pts === 1) return 'bg-orange-100 text-orange-800 border-orange-200';
+                  return 'bg-stone-100 text-stone-500 border-stone-200';
+                };
+
+                const finalTierInfo =
+                  finalPoints === 3
+                    ? {
+                        title: '타자 1급',
+                        emoji: '🥇',
+                        cardBg: 'from-amber-50 via-yellow-50/70 to-white border-amber-300',
+                        badgeBg: 'bg-amber-500 text-white shadow-amber-200',
+                        textCol: 'text-amber-900',
+                        desc: '한글과 영어 모두 1급 기준을 충족하여 최고 등급을 달성했습니다!'
+                      }
+                    : finalPoints === 2
+                    ? {
+                        title: '타자 2급',
+                        emoji: '🥈',
+                        cardBg: 'from-slate-50 via-zinc-50 to-white border-slate-300',
+                        badgeBg: 'bg-slate-600 text-white shadow-slate-200',
+                        textCol: 'text-slate-900',
+                        desc: '한글과 영어 모두 2급 이상 기준을 충족하여 타자 2급 자격을 취득했습니다.'
+                      }
+                    : finalPoints === 1
+                    ? {
+                        title: '타자 3급',
+                        emoji: '🥉',
+                        cardBg: 'from-orange-50 via-amber-50/40 to-white border-orange-200',
+                        badgeBg: 'bg-orange-500 text-white shadow-orange-200',
+                        textCol: 'text-orange-950',
+                        desc: '한글과 영어 모두 3급 이상 기준을 충족하여 타자 3급 자격을 취득했습니다.'
+                      }
+                    : {
+                        title: '타자 꿈나무',
+                        emoji: '🌱',
+                        cardBg: 'from-emerald-50/70 via-green-50/40 to-white border-emerald-200',
+                        badgeBg: 'bg-emerald-600 text-white shadow-emerald-200',
+                        textCol: 'text-emerald-950',
+                        desc: '한글(150타↑)과 영어(100타↑) 모두 3급 이상을 달성하면 타자 급수가 부여됩니다!'
+                      };
+
+                return (
                 <div className="space-y-8 animate-fade-in font-sans">
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 animate-fade-in font-sans">
                     {/* Korean */}
@@ -2329,6 +2421,7 @@ export default function App() {
                         type="korean" 
                         gradeAverage={statsAverages.korean.gradeAverage[studentSession.grade || '1']}
                         schoolAverage={statsAverages.korean.schoolAverage}
+                        mvpAwards={koreanMvpAwards}
                       />
 
                       <TypingChart 
@@ -2347,6 +2440,7 @@ export default function App() {
                         type="english" 
                         gradeAverage={statsAverages.english.gradeAverage[studentSession.grade || '1']}
                         schoolAverage={statsAverages.english.schoolAverage}
+                        mvpAwards={englishMvpAwards}
                       />
                       
                       <TypingChart 
@@ -2355,6 +2449,72 @@ export default function App() {
                         gradeAverage={statsAverages.english.gradeAverage[studentSession.grade || '1']}
                         schoolAverage={statsAverages.english.schoolAverage}
                       />
+                    </div>
+                  </div>
+
+                  {/* 🎖️ 인비 챌린지 자격 급수 (한글 + 영어 최종 합산 결과) */}
+                  <div className={`bg-gradient-to-br ${finalTierInfo.cardBg} rounded-3xl border shadow-sm p-5 sm:p-6 space-y-4`}>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-stone-200/70">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-base">{finalTierInfo.emoji}</span>
+                          <h3 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">
+                            나의 인비 챌린지 자격 급수
+                          </h3>
+                        </div>
+                        <p className="text-[11px] text-stone-500 font-bold">
+                          한글 타자 급수와 영어 타자 급수를 모두 충족해야 최종 자격 급수가 결정됩니다.
+                        </p>
+                      </div>
+                      <span className="self-start sm:self-center px-2.5 py-1 bg-white/90 text-stone-700 text-[10px] font-black rounded-lg border border-stone-200 shadow-3xs">
+                        한글 + 영어 합산 최종 판정
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-11 gap-3 items-center">
+                      {/* 한글 급수 */}
+                      <div className="md:col-span-3 bg-white/90 rounded-2xl border border-stone-200/80 p-4 text-center shadow-2xs space-y-1.5">
+                        <span className="text-[11px] font-extrabold text-emerald-700 block">🇰🇷 한글 타자</span>
+                        <div className="font-mono text-lg font-black text-stone-900">
+                          {maxKorSpeed > 0 ? `${maxKorSpeed}타` : '-'}
+                        </div>
+                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-black border ${getSingleTierBadgeClass(korPoints)}`}>
+                          {getSingleTierLabel(korPoints)}
+                        </span>
+                      </div>
+
+                      <div className="hidden md:flex md:col-span-1 justify-center text-stone-400 font-black text-lg">+</div>
+
+                      {/* 영어 급수 */}
+                      <div className="md:col-span-3 bg-white/90 rounded-2xl border border-stone-200/80 p-4 text-center shadow-2xs space-y-1.5">
+                        <span className="text-[11px] font-extrabold text-indigo-700 block">🇺🇸 영어 타자</span>
+                        <div className="font-mono text-lg font-black text-stone-900">
+                          {maxEngSpeed > 0 ? `${maxEngSpeed}타` : '-'}
+                        </div>
+                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-black border ${getSingleTierBadgeClass(engPoints)}`}>
+                          {getSingleTierLabel(engPoints)}
+                        </span>
+                      </div>
+
+                      <div className="hidden md:flex md:col-span-1 justify-center text-stone-400 font-black text-lg">=</div>
+
+                      {/* 최종 인비 챌린지 자격 급수 */}
+                      <div className="md:col-span-3 bg-white rounded-2xl border-2 border-stone-200 p-4 text-center shadow-xs space-y-1.5">
+                        <span className="text-[10.5px] font-black text-stone-500 uppercase tracking-wide block">
+                          인비 챌린지 자격 급수
+                        </span>
+                        <div className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-sm sm:text-base font-black shadow-sm ${finalTierInfo.badgeBg}`}>
+                          <span>{finalTierInfo.emoji}</span>
+                          <span>{finalTierInfo.title}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="bg-white/75 rounded-xl border border-stone-200/70 px-3.5 py-2.5 text-[11px] text-stone-600 font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                      <span className={`font-bold ${finalTierInfo.textCol}`}>{finalTierInfo.desc}</span>
+                      <span className="text-[10px] text-stone-450 shrink-0 font-bold">
+                        ※ 낮은 급수 기준 적용 (예: 2급 + 3급 = 타자 3급)
+                      </span>
                     </div>
                   </div>
 
@@ -2423,7 +2583,8 @@ export default function App() {
                     </div>
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {studentTab === 'privacy_consent' && (
                 <div className="bg-white rounded-3xl border border-indigo-100 p-6 sm:p-8 space-y-6 shadow-sm animate-fade-in font-sans max-w-2xl mx-auto">

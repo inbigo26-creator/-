@@ -5,7 +5,7 @@ import {
   Award, TrendingUp, BarChart2, CheckCircle, Users, Lightbulb, 
   Settings, HelpCircle, Flame, Calendar, Trophy, AlertCircle, 
   ChevronRight, RefreshCw, Star, Info, UserCheck, ShieldAlert,
-  Search, Lock, Unlock, Sparkles
+  Search, Lock, Unlock, Copy, Check
 } from 'lucide-react';
 
 interface TeacherAnalyticsProps {
@@ -90,8 +90,6 @@ export function TeacherAnalytics({
 }: TeacherAnalyticsProps) {
   const [activeTab, setActiveTab] = useState<ActiveTab>('integrated_stats');
   const [selectedMonth, setSelectedMonth] = useState<string>('6월');
-  const [showMvpChanges, setShowMvpChanges] = useState<boolean>(true);
-  const [mvpBaselineMode, setMvpBaselineMode] = useState<'original' | 'retroactive'>('original');
 
   // Bottom student grid lookup filters
   const [filterGrade, setFilterGrade] = useState<string>('all');
@@ -99,6 +97,11 @@ export function TeacherAnalytics({
   const [filterMonth, setFilterMonth] = useState<string>('all');
   const [filterLevel, setFilterLevel] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Monthly certified student roster (sorted by studentId ascending)
+  const [selectedCertRosterMonth, setSelectedCertRosterMonth] = useState<string>('5월');
+  const [certRosterMode, setCertRosterMode] = useState<'final' | 'upgrade'>('final');
+  const [copiedRoster, setCopiedRoster] = useState<boolean>(false);
 
   // Unified student base list (to prevent omissions, we union authDb + raw record student IDs)
   const students = useMemo(() => {
@@ -158,7 +161,10 @@ export function TeacherAnalytics({
     if (sortedMonths.length > 0 && !sortedMonths.includes(selectedMonth)) {
       setSelectedMonth(sortedMonths[0]);
     }
-  }, [sortedMonths, selectedMonth]);
+    if (sortedMonths.length > 0 && !sortedMonths.includes(selectedCertRosterMonth)) {
+      setSelectedCertRosterMonth(sortedMonths[0]);
+    }
+  }, [sortedMonths, selectedMonth, selectedCertRosterMonth]);
 
   // 📋 1. CERTIFICATE CALCULATION MATRIX PER STUDENT
   // Evaluates every student's latest English and Korean speed & level
@@ -237,38 +243,222 @@ export function TeacherAnalytics({
     return Array.from(monthsSet).sort((a,b) => getMonthNumber(a) - getMonthNumber(b));
   }, [studentCertificates]);
 
-  // Filtered student list for bottom grid
+  // Filtered student list for bottom grid (sorted by full studentId ascending)
   const filteredStudents = useMemo(() => {
-    return studentCertificates.filter(s => {
-      if (filterGrade !== 'all') {
-        const sGradeNum = String(s.grade || '').replace(/[^0-9]/g, '');
-        const targetGradeNum = String(filterGrade).replace(/[^0-9]/g, '');
-        if (sGradeNum !== targetGradeNum) return false;
-      }
-      if (filterDept !== 'all' && !isDeptMatch(s.department, filterDept)) return false;
-      if (filterMonth !== 'all') {
-        if (filterMonth === '미달') {
-          if (s.levelAchievedMonth !== '-') return false;
-        } else {
-          if (s.levelAchievedMonth !== filterMonth) return false;
+    return studentCertificates
+      .filter(s => {
+        if (filterGrade !== 'all') {
+          const sGradeNum = String(s.grade || '').replace(/[^0-9]/g, '');
+          const targetGradeNum = String(filterGrade).replace(/[^0-9]/g, '');
+          if (sGradeNum !== targetGradeNum) return false;
         }
-      }
-      if (filterLevel !== 'all') {
-        // finalPoints matches level (3 = 1급, 2 = 2급, 1 = 3급, 0 = 미달)
-        if (filterLevel === '1' && s.finalPoints !== 3) return false;
-        if (filterLevel === '2' && s.finalPoints !== 2) return false;
-        if (filterLevel === '3' && s.finalPoints !== 1) return false;
-        if (filterLevel === '0' && s.finalPoints !== 0) return false;
-      }
-      if (searchQuery.trim() !== '') {
-        const q = searchQuery.toLowerCase();
-        const matchesName = s.name.toLowerCase().includes(q);
-        const matchesId = s.studentId.includes(q);
-        if (!matchesName && !matchesId) return false;
-      }
-      return true;
-    });
+        if (filterDept !== 'all' && !isDeptMatch(s.department, filterDept)) return false;
+        if (filterMonth !== 'all') {
+          if (filterMonth === '미달') {
+            if (s.levelAchievedMonth !== '-') return false;
+          } else {
+            if (s.levelAchievedMonth !== filterMonth) return false;
+          }
+        }
+        if (filterLevel !== 'all') {
+          // finalPoints matches level (3 = 1급, 2 = 2급, 1 = 3급, 0 = 미달)
+          if (filterLevel === '1' && s.finalPoints !== 3) return false;
+          if (filterLevel === '2' && s.finalPoints !== 2) return false;
+          if (filterLevel === '3' && s.finalPoints !== 1) return false;
+          if (filterLevel === '0' && s.finalPoints !== 0) return false;
+        }
+        if (searchQuery.trim() !== '') {
+          const q = searchQuery.toLowerCase();
+          const matchesName = s.name.toLowerCase().includes(q);
+          const matchesId = s.studentId.includes(q);
+          if (!matchesName && !matchesId) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const numA = parseInt(cleanStudentId(a.studentId), 10);
+        const numB = parseInt(cleanStudentId(b.studentId), 10);
+        if (!isNaN(numA) && !isNaN(numB) && numA !== numB) return numA - numB;
+        return a.studentId.localeCompare(b.studentId, undefined, { numeric: true });
+      });
   }, [studentCertificates, filterGrade, filterDept, filterMonth, filterLevel, searchQuery]);
+
+  // 📋 Monthly certified roster (by month, sorted by full studentId ascending)
+  const monthlyCertifiedRoster = useMemo(() => {
+    const finalMap: Record<string, { studentId: string; name: string; grade: string; department: string; points: number; statusTag: string }[]> = {};
+    const upgradeMap: Record<string, { studentId: string; name: string; grade: string; department: string; points: number; statusTag: string }[]> = {};
+
+    sortedMonths.forEach(m => {
+      finalMap[m] = [];
+      upgradeMap[m] = [];
+    });
+
+    const validStudents = studentCertificates.filter(s => !s.isExcluded);
+
+    validStudents.forEach(s => {
+      // 1) Final achieved month roster
+      if (s.finalPoints > 0 && s.levelAchievedMonth !== '-' && finalMap[s.levelAchievedMonth]) {
+        finalMap[s.levelAchievedMonth].push({
+          studentId: s.studentId,
+          name: s.name,
+          grade: s.grade,
+          department: s.department,
+          points: s.finalPoints,
+          statusTag: `${getLevelName(s.finalPoints)} 달성`
+        });
+      }
+
+      // 2) Monthly newly achieved / upgraded roster
+      const cleanId = cleanStudentId(s.studentId);
+      const sEng = englishDb.filter(r => cleanStudentId(r.studentId) === cleanId);
+      const sKor = koreanDb.filter(r => cleanStudentId(r.studentId) === cleanId);
+      let prevPts = 0;
+
+      sortedMonths.forEach(m => {
+        const mNum = getMonthNumber(m);
+        const engSpeedAtM = sEng
+          .filter(r => getMonthNumber(r.month) <= mNum)
+          .reduce((max, r) => Math.max(max, r.speed), 0);
+        const korSpeedAtM = sKor
+          .filter(r => getMonthNumber(r.month) <= mNum)
+          .reduce((max, r) => Math.max(max, r.speed), 0);
+
+        const ptsAtM = Math.min(getEnglishLevelPoints(engSpeedAtM), getKoreanLevelPoints(korSpeedAtM));
+        if (ptsAtM > prevPts) {
+          upgradeMap[m].push({
+            studentId: s.studentId,
+            name: s.name,
+            grade: s.grade,
+            department: s.department,
+            points: ptsAtM,
+            statusTag: prevPts === 0 ? `${getLevelName(ptsAtM)} 신규` : `${getLevelName(ptsAtM)} 승급`
+          });
+          prevPts = ptsAtM;
+        }
+      });
+    });
+
+    const sortByStudentIdAsc = (list: { studentId: string }[]) =>
+      list.sort((a, b) => {
+        const numA = parseInt(cleanStudentId(a.studentId), 10);
+        const numB = parseInt(cleanStudentId(b.studentId), 10);
+        if (!isNaN(numA) && !isNaN(numB) && numA !== numB) return numA - numB;
+        return a.studentId.localeCompare(b.studentId, undefined, { numeric: true });
+      });
+
+    sortedMonths.forEach(m => {
+      sortByStudentIdAsc(finalMap[m]);
+      sortByStudentIdAsc(upgradeMap[m]);
+    });
+
+    return { final: finalMap, upgrade: upgradeMap };
+  }, [studentCertificates, englishDb, koreanDb, sortedMonths]);
+
+  // 🔍 Name mismatch detection across Korean, English, and Auth sheets (sorted by studentId ascending)
+  const nameMismatchList = useMemo(() => {
+    const idSet = new Set<string>();
+    const rawIdByClean = new Map<string, string>();
+
+    authDb.forEach(a => {
+      const cid = cleanStudentId(a.studentId);
+      if (cid) {
+        idSet.add(cid);
+        if (!rawIdByClean.has(cid)) rawIdByClean.set(cid, a.studentId);
+      }
+    });
+    englishDb.forEach(r => {
+      const cid = cleanStudentId(r.studentId);
+      if (cid) {
+        idSet.add(cid);
+        if (!rawIdByClean.has(cid)) rawIdByClean.set(cid, r.studentId);
+      }
+    });
+    koreanDb.forEach(r => {
+      const cid = cleanStudentId(r.studentId);
+      if (cid) {
+        idSet.add(cid);
+        if (!rawIdByClean.has(cid)) rawIdByClean.set(cid, r.studentId);
+      }
+    });
+
+    const mismatches: {
+      studentId: string;
+      grade: string;
+      department: string;
+      authName: string;
+      engNames: string[];
+      korNames: string[];
+      mismatchReason: string;
+      hasExclusionDiff: boolean;
+    }[] = [];
+
+    idSet.forEach(cid => {
+      const rawId = rawIdByClean.get(cid) || cid;
+      const authRec = authDb.find(a => cleanStudentId(a.studentId) === cid);
+      const authName = authRec ? (authRec.name || '').trim() : '';
+
+      const sEng = englishDb
+        .filter(r => cleanStudentId(r.studentId) === cid)
+        .sort((a, b) => getMonthNumber(a.month) - getMonthNumber(b.month));
+      const sKor = koreanDb
+        .filter(r => cleanStudentId(r.studentId) === cid)
+        .sort((a, b) => getMonthNumber(a.month) - getMonthNumber(b.month));
+
+      const engNames = Array.from(new Set(sEng.map(r => (r.name || '').trim()).filter(Boolean)));
+      const korNames = Array.from(new Set(sKor.map(r => (r.name || '').trim()).filter(Boolean)));
+
+      const engLatest = engNames.length > 0 ? engNames[engNames.length - 1] : '';
+      const korLatest = korNames.length > 0 ? korNames[korNames.length - 1] : '';
+
+      const hasBothSubjects = engNames.length > 0 && korNames.length > 0;
+      const subjectNamesDiffer =
+        hasBothSubjects &&
+        (engLatest !== korLatest || engNames.join('|') !== korNames.join('|'));
+
+      const authDiffersFromEng = Boolean(authName && engLatest && authName !== engLatest);
+      const authDiffersFromKor = Boolean(authName && korLatest && authName !== korLatest);
+      const internalEngDiff = engNames.length > 1;
+      const internalKorDiff = korNames.length > 1;
+
+      if (subjectNamesDiffer || authDiffersFromEng || authDiffersFromKor || internalEngDiff || internalKorDiff) {
+        const allPresentNames = [authName, ...engNames, ...korNames].filter(Boolean);
+        const excludedCount = allPresentNames.filter(n => isExcludedStudentName(n)).length;
+        const hasExclusionDiff = excludedCount > 0 && excludedCount < allPresentNames.length;
+
+        let mismatchReason = '';
+        if (hasExclusionDiff && subjectNamesDiffer) {
+          mismatchReason = '한글·영어 (위탁/자퇴) 표기 불일치';
+        } else if (subjectNamesDiffer) {
+          mismatchReason = '한글·영어 이름 불일치';
+        } else if (authDiffersFromEng || authDiffersFromKor) {
+          mismatchReason = '학생명단(auth)과 이름 불일치';
+        } else {
+          mismatchReason = '동일 과목 내 월별 이름 변경';
+        }
+
+        const info = parseStudentIdInfo(rawId);
+        const resolved = resolveStudentGradeAndDept(rawId, info.grade, info.department);
+
+        mismatches.push({
+          studentId: rawId,
+          grade: resolved.grade,
+          department: resolved.department,
+          authName,
+          engNames,
+          korNames,
+          mismatchReason,
+          hasExclusionDiff
+        });
+      }
+    });
+
+    return mismatches.sort((a, b) => {
+      const numA = parseInt(cleanStudentId(a.studentId), 10);
+      const numB = parseInt(cleanStudentId(b.studentId), 10);
+      if (!isNaN(numA) && !isNaN(numB) && numA !== numB) return numA - numB;
+      return a.studentId.localeCompare(b.studentId, undefined, { numeric: true });
+    });
+  }, [authDb, englishDb, koreanDb]);
 
   // Calculation of May (도입월) certificate status specifically based on May speed
   // to avoid students disappearing from May stats when they improve in subsequent months.
@@ -736,251 +926,6 @@ export function TeacherAnalytics({
 
     return historyMap;
   }, [englishDb, koreanDb, sortedMonths, mvpLocks, frozenMvpWinners]);
-
-  // 🟡 2-B. OLD MONTHLY MVP BASELINE (기존 마감 당시 전전 기준 or 직전 소급 방식) FOR CHANGE REPORT
-  const oldMonthlyHistory = useMemo(() => {
-    const historyMap: {
-      [month: string]: {
-        winners: { studentId: string; name: string; department: string; grade: string; reason: string; value: number }[];
-      };
-    } = {};
-
-    const cumulativeSnackWinners = new Set<string>();
-
-    sortedMonths.forEach((month, monthIdx) => {
-      // 1) 만약 당시 마감(frozen) 스냅샷 데이터가 남아있다면 최우선 사용
-      if (frozenMvpWinners && frozenMvpWinners[month] && frozenMvpWinners[month].length > 0) {
-        historyMap[month] = { winners: frozenMvpWinners[month] };
-        frozenMvpWinners[month].forEach(w => {
-          const cleanId = cleanStudentId(w.studentId);
-          const cat = getCategoryFromReason(w.reason);
-          if (cat) cumulativeSnackWinners.add(cleanId + "_" + cat);
-        });
-        return;
-      }
-
-      // 2) 마감이 해제되어 스냅샷이 지워진 경우: 선택된 baselineMode에 따라 재현
-      const korThisMonth = koreanDb.filter(r => r.month === month);
-      const engThisMonth = englishDb.filter(r => r.month === month);
-
-      const rawKorSpeedCandidates = korThisMonth.map(r => {
-        const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(r.studentId, r.grade, r.department);
-        return { studentId: r.studentId, name: r.name, grade: rGrade, department: rDept, value: r.speed };
-      }).sort((a,b) => b.value - a.value);
-
-      const rawEngSpeedCandidates = engThisMonth.map(r => {
-        const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(r.studentId, r.grade, r.department);
-        return { studentId: r.studentId, name: r.name, grade: rGrade, department: rDept, value: r.speed };
-      }).sort((a,b) => b.value - a.value);
-
-      const rawKorGrowthCandidates: Winner[] = [];
-      const rawEngGrowthCandidates: Winner[] = [];
-
-      if (monthIdx > 0) {
-        if (mvpBaselineMode === 'original') {
-          // 🏆 기존 최초 마감(전전) 기준: 소급 없이 직전 1달 전(sortedMonths[monthIdx - 1]) 단순 비교
-          const prevCalendarMonth = sortedMonths[monthIdx - 1];
-
-          korThisMonth.forEach(curr => {
-            if (curr.speed <= 0) return;
-            const prevRecord = koreanDb.find(
-              r => r.month === prevCalendarMonth && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId)
-            );
-            if (prevRecord) {
-              const diff = curr.speed - prevRecord.speed;
-              if (diff > 0) {
-                const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
-                rawKorGrowthCandidates.push({ studentId: curr.studentId, name: curr.name, grade: rGrade, department: rDept, value: diff });
-              }
-            }
-          });
-
-          engThisMonth.forEach(curr => {
-            if (curr.speed <= 0) return;
-            const prevRecord = englishDb.find(
-              r => r.month === prevCalendarMonth && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId)
-            );
-            if (prevRecord) {
-              const diff = curr.speed - prevRecord.speed;
-              if (diff > 0) {
-                const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
-                rawEngGrowthCandidates.push({ studentId: curr.studentId, name: curr.name, grade: rGrade, department: rDept, value: diff });
-              }
-            }
-          });
-        } else {
-          // 🔄 직전 소급 방식: 결시를 건너뛰고 직전 유효 응시 기록까지 거슬러 올라감
-          const priorMonths = sortedMonths.slice(0, monthIdx).reverse();
-
-          korThisMonth.forEach(curr => {
-            if (curr.speed <= 0) return;
-            let prevRecord: TypingRecord | undefined;
-            for (const pm of priorMonths) {
-              const candidate = koreanDb.find(
-                r => r.month === pm && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId) && r.speed > 0
-              );
-              if (candidate) {
-                prevRecord = candidate;
-                break;
-              }
-            }
-            if (prevRecord) {
-              const diff = curr.speed - prevRecord.speed;
-              if (diff > 0) {
-                const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
-                rawKorGrowthCandidates.push({ studentId: curr.studentId, name: curr.name, grade: rGrade, department: rDept, value: diff });
-              }
-            }
-          });
-
-          engThisMonth.forEach(curr => {
-            if (curr.speed <= 0) return;
-            let prevRecord: TypingRecord | undefined;
-            for (const pm of priorMonths) {
-              const candidate = englishDb.find(
-                r => r.month === pm && cleanStudentId(r.studentId) === cleanStudentId(curr.studentId) && r.speed > 0
-              );
-              if (candidate) {
-                prevRecord = candidate;
-                break;
-              }
-            }
-            if (prevRecord) {
-              const diff = curr.speed - prevRecord.speed;
-              if (diff > 0) {
-                const { grade: rGrade, department: rDept } = resolveStudentGradeAndDept(curr.studentId, curr.grade, curr.department);
-                rawEngGrowthCandidates.push({ studentId: curr.studentId, name: curr.name, grade: rGrade, department: rDept, value: diff });
-              }
-            }
-          });
-        }
-      }
-
-      rawKorGrowthCandidates.sort((a,b) => b.value - a.value);
-      rawEngGrowthCandidates.sort((a,b) => b.value - a.value);
-
-      const selectedWinners: { studentId: string; name: string; department: string; grade: string; reason: string; value: number }[] = [];
-      const localSelectedSet = new Set<string>();
-
-      const trySelect = (list: Winner[], gradeVal: string, reasonTag: string) => {
-        for (let i = 0; i < list.length; i++) {
-          const s = list[i];
-          const cleanId = cleanStudentId(s.studentId);
-          const sGradeNum = String(s.grade).replace(/[^0-9]/g, '');
-          const targetGradeNum = String(gradeVal).replace(/[^0-9]/g, '');
-          if (sGradeNum !== targetGradeNum) continue;
-          if (isExcludedStudentName(s.name)) continue;
-
-          if (!cumulativeSnackWinners.has(cleanId + "_" + reasonTag) && !localSelectedSet.has(cleanId)) {
-            selectedWinners.push({
-              studentId: s.studentId,
-              name: s.name,
-              department: s.department,
-              grade: s.grade,
-              reason: `${gradeVal}학년 ${reasonTag}`,
-              value: s.value
-            });
-            localSelectedSet.add(cleanId);
-            cumulativeSnackWinners.add(cleanId + "_" + reasonTag);
-            break;
-          }
-        }
-      };
-
-      ['1', '2', '3'].forEach(g => trySelect(rawKorSpeedCandidates, g, '한글 최고 속도'));
-      ['1', '2', '3'].forEach(g => trySelect(rawEngSpeedCandidates, g, '영어 최고 속도'));
-      if (monthIdx > 0) {
-        ['1', '2', '3'].forEach(g => trySelect(rawKorGrowthCandidates, g, '한글 최고 향상도'));
-        ['1', '2', '3'].forEach(g => trySelect(rawEngGrowthCandidates, g, '영어 최고 향상도'));
-      }
-
-      historyMap[month] = { winners: selectedWinners };
-    });
-
-    return historyMap;
-  }, [koreanDb, englishDb, sortedMonths, frozenMvpWinners, mvpBaselineMode]);
-
-  // 🟡 2-C. MVP LIST CHANGE DIFF REPORT (기존 마감/소급 기준 vs 결시 제외 연속 응시 방식 비교)
-  const mvpChanges = useMemo(() => {
-    const changes: {
-      month: string;
-      category: string;
-      grade: string;
-      oldWinner: { name: string; studentId: string; department: string; value: number } | null;
-      newWinner: { name: string; studentId: string; department: string; value: number; comparedMonth?: string; prevSpeed?: number; currentSpeed?: number } | null;
-      type: 'NEW_WINNER' | 'NEWLY_SELECTED' | 'VALUE_CHANGED' | 'REMOVED';
-      reason: string;
-    }[] = [];
-
-    const isOriginalMode = mvpBaselineMode === 'original';
-    const baselineLabel = isOriginalMode ? '기존 마감 당시' : '직전 소급 방식';
-
-    sortedMonths.forEach(m => {
-      const oldMonth = oldMonthlyHistory[m];
-      const newMonth = monthlyDataHistory[m];
-      if (!oldMonth || !newMonth) return;
-
-      const oldWinners = oldMonth.winners || [];
-      const newWinners = newMonth.winners || [];
-
-      const categories = ['한글 최고 속도', '영어 최고 속도', '한글 최고 향상도', '영어 최고 향상도'];
-      const grades = ['1', '2', '3'];
-
-      grades.forEach(g => {
-        categories.forEach(cat => {
-          const oldW = oldWinners.find(w => w.reason.includes(cat) && String(w.grade).includes(g));
-          const newW = newWinners.find(w => w.reason.includes(cat) && String(w.grade).includes(g));
-
-          const oldId = oldW ? cleanStudentId(oldW.studentId) : null;
-          const newId = newW ? cleanStudentId(newW.studentId) : null;
-
-          if (!oldId && newId) {
-            changes.push({
-              month: m,
-              category: cat,
-              grade: `${g}학년`,
-              oldWinner: null,
-              newWinner: newW,
-              type: 'NEWLY_SELECTED',
-              reason: `${baselineLabel}에는 미선정 상태였으나, 직전월 정상 연속 응시 및 신규 기준 적용에 따라 신규 선정 (+${newW.value}타)`
-            });
-          } else if (oldId && newId && oldId !== newId) {
-            changes.push({
-              month: m,
-              category: cat,
-              grade: `${g}학년`,
-              oldWinner: oldW,
-              newWinner: newW,
-              type: 'NEW_WINNER',
-              reason: `${baselineLabel} 1위(${oldW.name}) 대비, 결시 제외·직전월 연속 응시 기준 적용에 따라 ${newW.name} 학생(+${newW.value}타)으로 교체 선정`
-            });
-          } else if (oldId && !newId) {
-            changes.push({
-              month: m,
-              category: cat,
-              grade: `${g}학년`,
-              oldWinner: oldW,
-              newWinner: null,
-              type: 'REMOVED',
-              reason: `${baselineLabel} 1위(${oldW.name})가 직전월 결시로 인해 향상도 산정 대상에서 제외됨 (해당 학년 연속 응시 유효 후보자 없음)`
-            });
-          } else if (oldId && newId && oldId === newId && oldW.value !== newW.value) {
-            changes.push({
-              month: m,
-              category: cat,
-              grade: `${g}학년`,
-              oldWinner: oldW,
-              newWinner: newW,
-              type: 'VALUE_CHANGED',
-              reason: `수상자는 동일하나 ${baselineLabel}(+${oldW.value}타) 대비 직전월(${newW.comparedMonth} ${newW.prevSpeed}타) 연속 응시 기준으로 수치 갱신 (+${newW.value}타)`
-            });
-          }
-        });
-      });
-    });
-
-    return changes;
-  }, [oldMonthlyHistory, monthlyDataHistory, sortedMonths, mvpBaselineMode]);
 
   // 🟢 3. CUMULATIVE PERIODIC MAIN AWARDS (명예의 전당: 전 기간 5월~10월)
   // 최초 기록: 무조건 5월, 없으면 6월, 없으면 7월... (학생이 최초 응시한 타수 고정)
@@ -1577,6 +1522,171 @@ export function TeacherAnalytics({
 
               </div>
 
+              {/* 📋 월별 급수 취득자 명단 조회 (전체 학번 오름차순) */}
+              {(() => {
+                const activeMap = certRosterMode === 'final' ? monthlyCertifiedRoster.final : monthlyCertifiedRoster.upgrade;
+                const rosterList = activeMap[selectedCertRosterMonth] || [];
+
+                const handleCopyRoster = () => {
+                  if (rosterList.length === 0) return;
+                  const text = rosterList.map(r => `${r.studentId}\t${r.name}`).join('\n');
+                  navigator.clipboard?.writeText(text).then(() => {
+                    setCopiedRoster(true);
+                    setTimeout(() => setCopiedRoster(false), 2000);
+                  }).catch(() => {});
+                };
+
+                return (
+                  <div className="bg-white rounded-2xl border border-indigo-100 p-6 space-y-5 shadow-2xs">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-stone-100">
+                      <div className="space-y-1">
+                        <h4 className="text-[13px] font-black text-stone-900 tracking-wider uppercase flex items-center gap-1.5 font-sans">
+                          <Calendar className="h-4 w-4 text-indigo-600" />
+                          월별 급수 취득자 명단 (전체 학번 오름차순)
+                        </h4>
+                        <p className="text-[11px] text-stone-400 font-sans">
+                          {certRosterMode === 'final'
+                            ? '선택한 월에 최종 인증 급수를 달성한 학생 명단입니다. (전체 학년 통합 학번 오름차순)'
+                            : '선택한 월에 최초로 급수를 취득했거나 상위 급수로 승급한 학생 명단입니다.'}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-flex p-0.5 bg-stone-100 rounded-xl border border-stone-200 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => setCertRosterMode('final')}
+                            className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                              certRosterMode === 'final'
+                                ? 'bg-indigo-600 text-white shadow-2xs'
+                                : 'text-stone-600 hover:text-stone-900'
+                            }`}
+                          >
+                            최종 급수 달성월
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCertRosterMode('upgrade')}
+                            className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                              certRosterMode === 'upgrade'
+                                ? 'bg-indigo-600 text-white shadow-2xs'
+                                : 'text-stone-600 hover:text-stone-900'
+                            }`}
+                          >
+                            신규·승급 포함
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={handleCopyRoster}
+                          disabled={rosterList.length === 0}
+                          className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 disabled:opacity-40 text-emerald-800 border border-emerald-200 text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer"
+                        >
+                          {copiedRoster ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-600" />
+                              <span>학번·이름 복사됨</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5 text-emerald-600" />
+                              <span>학번·이름 명단 복사</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Month Selector Buttons */}
+                    <div className="p-1.5 bg-stone-50 border border-stone-200/70 rounded-2xl">
+                      <div className="flex items-stretch gap-1 sm:gap-2">
+                        {sortedMonths.map(m => {
+                          const count = (activeMap[m] || []).length;
+                          const isSelected = selectedCertRosterMonth === m;
+                          return (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => setSelectedCertRosterMonth(m)}
+                              className={`flex-1 min-w-0 px-1.5 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-black transition-all flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${
+                                isSelected
+                                  ? 'bg-indigo-600 text-white shadow-xs'
+                                  : 'bg-white text-stone-600 hover:bg-stone-100 hover:text-stone-900 border border-stone-200/60'
+                              }`}
+                            >
+                              <span>{m}</span>
+                              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                                isSelected ? 'bg-white/20 text-white' : 'bg-stone-100 text-stone-500'
+                              }`}>
+                                {count}명
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Certified Student List Table (학번 오름차순) */}
+                    {rosterList.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-stone-400 font-semibold bg-stone-50/50 rounded-xl border border-dashed border-stone-200">
+                        {selectedCertRosterMonth}에 급수를 취득한 학생이 없습니다.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-xs px-1">
+                          <span className="font-bold text-stone-600">
+                            <strong className="text-indigo-700">{selectedCertRosterMonth}</strong> 급수 취득자 총 <strong className="text-indigo-700 font-mono">{rosterList.length}명</strong>
+                          </span>
+                          <span className="text-[10.5px] text-stone-400 font-medium">
+                            전체 학번 오름차순 정렬
+                          </span>
+                        </div>
+
+                        <div className="overflow-x-auto max-h-96 overflow-y-auto rounded-xl border border-stone-200/80">
+                          <table className="w-full text-xs text-left text-stone-700">
+                            <thead className="bg-stone-50 text-[10.5px] text-stone-500 uppercase tracking-wider border-b border-stone-200 sticky top-0 z-10">
+                              <tr>
+                                <th className="py-2.5 px-4 text-center w-16">번호</th>
+                                <th className="py-2.5 px-4 text-center w-28">학번</th>
+                                <th className="py-2.5 px-4">이름</th>
+                                <th className="py-2.5 px-4 text-right">취득 급수</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-stone-100 bg-white">
+                              {rosterList.map((item, idx) => (
+                                <tr key={item.studentId} className="hover:bg-indigo-50/30 transition-colors">
+                                  <td className="py-2 px-4 text-center font-mono text-stone-400 font-semibold">
+                                    {idx + 1}
+                                  </td>
+                                  <td className="py-2 px-4 text-center font-mono font-extrabold text-stone-900">
+                                    {item.studentId}
+                                  </td>
+                                  <td className="py-2 px-4 font-bold text-stone-900 text-[13px]">
+                                    {item.name}
+                                  </td>
+                                  <td className="py-2 px-4 text-right">
+                                    <span className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-black border ${
+                                      item.points === 3
+                                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                        : item.points === 2
+                                        ? 'bg-slate-100 text-slate-800 border-slate-200'
+                                        : 'bg-orange-50 text-orange-800 border-orange-200'
+                                    }`}>
+                                      {item.points === 3 ? '🥇' : item.points === 2 ? '🥈' : '🥉'} {item.statusTag}
+                                    </span>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Student detail lookup table inside teacher area */}
               <div id="student-record-master" className="bg-white rounded-2xl border border-stone-200/60 p-6 space-y-6 shadow-2xs overflow-hidden">
                 
@@ -1778,6 +1888,121 @@ export function TeacherAnalytics({
                 </div>
               </div>
 
+              {/* 🔍 한글·영어·학생명단 이름 불일치 점검표 */}
+              <div className="bg-white rounded-2xl border border-rose-200/80 p-6 space-y-5 shadow-2xs overflow-hidden">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-stone-100">
+                  <div className="space-y-1">
+                    <h4 className="text-[13px] font-black text-stone-900 tracking-wider uppercase flex items-center gap-1.5 font-sans">
+                      <AlertCircle className="h-4 w-4 text-rose-600" />
+                      두 과목(한글·영어) 및 학생명단 이름 불일치 점검표
+                    </h4>
+                    <p className="text-[11px] text-stone-400 font-sans">
+                      같은 학번인데 영어 시트, 한글 시트, 학생명단(students_auth)의 이름이 서로 다른 경우(예: 한쪽에만 (위탁)/(자퇴) 표기, 오타 등)를 자동으로 찾아 정리합니다.
+                    </p>
+                  </div>
+                  <div className="shrink-0">
+                    <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-black border ${
+                      nameMismatchList.length > 0
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    }`}>
+                      {nameMismatchList.length > 0 ? `불일치 ${nameMismatchList.length}건` : '모두 일치 (0건)'}
+                    </span>
+                  </div>
+                </div>
+
+                {nameMismatchList.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-emerald-700 font-bold bg-emerald-50/40 rounded-xl border border-emerald-100">
+                    ✨ 학생명단·영어·한글 시트의 모든 학생 이름이 일치합니다.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-stone-200/80 font-sans">
+                    <table className="w-full text-xs text-left text-stone-700">
+                      <thead className="bg-stone-50 text-[10.5px] text-stone-500 uppercase tracking-wider border-b border-stone-200">
+                        <tr>
+                          <th className="py-2.5 px-3 text-center w-24">학번</th>
+                          <th className="py-2.5 px-3">학년/학과</th>
+                          <th className="py-2.5 px-3">학생명단 (auth)</th>
+                          <th className="py-2.5 px-3">영어 (english_all)</th>
+                          <th className="py-2.5 px-3">한글 (korean_all)</th>
+                          <th className="py-2.5 px-3 text-right">불일치 유형</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100 bg-white">
+                        {nameMismatchList.map((m) => (
+                          <tr key={m.studentId} className={m.hasExclusionDiff ? 'bg-rose-50/35 hover:bg-rose-50/60' : 'hover:bg-stone-50/60'}>
+                            <td className="py-2.5 px-3 text-center font-mono font-extrabold text-stone-900">
+                              {m.studentId}
+                            </td>
+                            <td className="py-2.5 px-3 text-stone-500 font-medium whitespace-nowrap">
+                              {m.grade}학년 / {m.department}
+                            </td>
+                            <td className="py-2.5 px-3 font-bold text-stone-800">
+                              {m.authName ? (
+                                <span className={isExcludedStudentName(m.authName) ? 'text-rose-700' : ''}>
+                                  {m.authName}
+                                </span>
+                              ) : (
+                                <span className="text-stone-350 font-normal">미등록</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 font-bold text-indigo-800">
+                              {m.engNames.length > 0 ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {m.engNames.map((n, idx) => (
+                                    <span
+                                      key={idx}
+                                      className={`px-1.5 py-0.5 rounded-md text-[11px] ${
+                                        isExcludedStudentName(n)
+                                          ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                          : 'bg-indigo-50 text-indigo-800 border border-indigo-100'
+                                      }`}
+                                    >
+                                      {n}
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-stone-350 font-normal">기록 없음</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 font-bold text-emerald-800">
+                              {m.korNames.length > 0 ? (
+                                <div className="flex flex-wrap gap-1">
+                                  {m.korNames.map((n, idx) => (
+                                    <span
+                                      key={idx}
+                                      className={`px-1.5 py-0.5 rounded-md text-[11px] ${
+                                        isExcludedStudentName(n)
+                                          ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                          : 'bg-emerald-50 text-emerald-800 border border-emerald-100'
+                                      }`}
+                                    >
+                                      {n}
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-stone-350 font-normal">기록 없음</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              <span className={`inline-block px-2 py-0.5 rounded-md text-[10.5px] font-black border ${
+                                m.hasExclusionDiff
+                                  ? 'bg-rose-100 text-rose-800 border-rose-200'
+                                  : 'bg-amber-50 text-amber-800 border-amber-200'
+                              }`}>
+                                ⚠️ {m.mismatchReason}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
             </div>
           )}
 
@@ -1800,187 +2025,27 @@ export function TeacherAnalytics({
                 </p>
               </div>
 
-              {/* 🚀 MVP Change Diff Report Section */}
-              <div className="bg-gradient-to-r from-violet-50 via-purple-50/60 to-indigo-50/70 border border-violet-200/80 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-3.5">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pb-3 border-b border-violet-150">
-                  <div className="flex items-center gap-2.5">
-                    <span className="p-2 bg-violet-600 text-white rounded-xl shadow-xs">
-                      <Sparkles className="h-4 w-4" />
-                    </span>
-                    <div>
-                      <h4 className="text-xs sm:text-sm font-black text-violet-950 flex items-center gap-2">
-                        MVP 변동 분석 리포트
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-violet-200 text-violet-800">
-                          {mvpChanges.length > 0 ? `변동 ${mvpChanges.length}건 감지` : '기준과 일치'}
-                        </span>
-                      </h4>
-                      <p className="text-[11px] text-violet-750 font-medium">
-                        {mvpBaselineMode === 'original' 
-                          ? "선생님께서 마감하셨던 '기존 최초 마감(전전) 기준' 대비, 이번 '결시 제외 및 직전월 연속 응시' 기준 적용 시 바뀐 명단입니다."
-                          : "임시 테스트했던 '직전 소급 방식(결시 건너뛰기)' 대비, 이번 '결시 제외 및 직전월 연속 응시' 기준 적용 시 바뀐 명단입니다."}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 self-end sm:self-auto">
-                    <button
-                      onClick={() => setShowMvpChanges(prev => !prev)}
-                      className="px-3 py-1.5 rounded-xl bg-white border border-violet-200 text-violet-750 text-xs font-bold hover:bg-violet-100/60 transition-colors shrink-0 flex items-center gap-1 shadow-2xs"
-                    >
-                      {showMvpChanges ? '리포트 접기 ▲' : '변동 학생 목록 보기 ▼'}
-                    </button>
-                  </div>
-                </div>
-
-                {/* 🔄 Baseline Selector & Explanatory Guidance */}
-                <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5 bg-white/70 backdrop-blur-xs p-2.5 rounded-xl border border-violet-150 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-violet-900 text-xs shrink-0 flex items-center gap-1">
-                      ⚖️ 비교 기준:
-                    </span>
-                    <div className="flex items-center p-0.5 bg-violet-100/80 rounded-lg border border-violet-200">
+              {/* Month Select Buttons (5월 MVP ~ 10월 MVP 한 줄에 표시) */}
+              <div className="w-full max-w-3xl mx-auto p-1.5 sm:p-2 bg-stone-50 border border-stone-200/60 rounded-2xl">
+                <div className="flex items-stretch gap-1 sm:gap-2">
+                  {sortedMonths.map((m, idx) => {
+                    const isLocked = !!mvpLocks[m];
+                    return (
                       <button
-                        onClick={() => setMvpBaselineMode('original')}
-                        className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition-all ${
-                          mvpBaselineMode === 'original'
-                            ? 'bg-violet-600 text-white shadow-xs'
-                            : 'text-violet-700 hover:text-violet-950'
+                        key={idx}
+                        onClick={() => setSelectedMonth(m)}
+                        className={`flex-1 min-w-0 px-1 sm:px-2.5 py-2 text-[10px] sm:text-xs font-black rounded-xl transition-all flex items-center justify-center gap-0.5 sm:gap-1 whitespace-nowrap cursor-pointer ${
+                          selectedMonth === m 
+                            ? 'bg-indigo-600 text-white shadow-xs' 
+                            : 'text-stone-600 hover:bg-stone-100 hover:text-stone-900 bg-white border border-stone-200/50'
                         }`}
                       >
-                        🏆 기존 최초 마감 기준 (전전 로직 / 스냅샷)
+                        <span>{m} MVP</span>
+                        {isLocked && <span className="text-[9px] sm:text-[10px]" title="마감 완료">🔒</span>}
                       </button>
-                      <button
-                        onClick={() => setMvpBaselineMode('retroactive')}
-                        className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition-all ${
-                          mvpBaselineMode === 'retroactive'
-                            ? 'bg-violet-600 text-white shadow-xs'
-                            : 'text-violet-700 hover:text-violet-950'
-                        }`}
-                      >
-                        🔄 직전 소급 방식 (결시 건너뛰기 허용)
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="text-[11px] text-stone-500 font-medium">
-                    {mvpBaselineMode === 'original' ? (
-                      <span className="text-violet-800">
-                        ✨ <strong>전전 기준 적용 중:</strong> 마감 당시의 계산 공식(소급 전 단순 1달 전 비교)을 100% 재현하여 1:1 비교 중입니다.
-                      </span>
-                    ) : (
-                      <span className="text-stone-600">
-                        ℹ️ <strong>소급 방식 적용 중:</strong> 직전 유효 응시 기록까지 거슬러 올라가 비교했던 방식과 비교 중입니다.
-                      </span>
-                    )}
-                  </div>
+                    );
+                  })}
                 </div>
-
-                {/* 💡 Info Note regarding Google Sheets version history */}
-                <div className="px-3 py-2 bg-amber-50/80 border border-amber-200/70 rounded-xl text-[11px] text-amber-900 leading-relaxed flex items-start gap-2">
-                  <span className="text-amber-600 shrink-0 text-sm">💡</span>
-                  <div>
-                    <strong>기존 마감 기록 보존 안내:</strong> 선생님께서 마감을 해제하셨더라도 당시 마감되었던 <strong>'기존 최초 마감(전전) 기준'</strong>은 시스템에 보존 및 정확히 재현되어 안전하게 비교 분석하실 수 있습니다. (구글 시트 상단 메뉴 [파일 ➡️ 버전 기록 ➡️ 버전 기록 보기]에서 마감 직전 시점의 실제 저장 스냅샷 데이터도 확인하실 수 있습니다.)
-                  </div>
-                </div>
-
-                {showMvpChanges && (
-                  <div className="space-y-2.5 pt-1 animate-fade-in">
-                    {mvpChanges.length === 0 ? (
-                      <div className="p-4 rounded-xl bg-white/80 border border-violet-150 text-center text-xs text-stone-500 font-medium">
-                        ✨ 선택하신 비교 기준과 현재 신규 기준의 MVP 수상자가 동일하여 변동된 학생이 없습니다.
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {mvpChanges.map((change, cIdx) => {
-                          const isNew = change.type === 'NEWLY_SELECTED';
-                          const isReplace = change.type === 'NEW_WINNER';
-                          const isRemoved = change.type === 'REMOVED';
-                          
-                          return (
-                            <div 
-                              key={cIdx} 
-                              className={`p-3.5 rounded-xl bg-white border ${
-                                isReplace 
-                                  ? 'border-amber-200 shadow-amber-50/50' 
-                                  : isNew 
-                                    ? 'border-emerald-200 shadow-emerald-50/50' 
-                                    : isRemoved
-                                      ? 'border-rose-200 shadow-rose-50/50'
-                                      : 'border-indigo-200 shadow-indigo-50/50'
-                              } shadow-xs space-y-2 text-xs`}
-                            >
-                              <div className="flex justify-between items-center">
-                                <span className="flex items-center gap-1.5 font-black text-stone-850 text-xs">
-                                  <span className="px-2 py-0.5 rounded-md bg-stone-100 border border-stone-200 text-[10px] text-stone-700">
-                                    {change.month}
-                                  </span>
-                                  <span>{change.category}</span>
-                                  <span className="text-violet-700">({change.grade})</span>
-                                </span>
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                                  isReplace 
-                                    ? 'bg-amber-100 text-amber-800 border border-amber-200' 
-                                    : isNew 
-                                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' 
-                                      : isRemoved
-                                        ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                                        : 'bg-blue-100 text-blue-800 border border-blue-200'
-                                }`}>
-                                  {isReplace ? '🔄 1위 교체' : isNew ? '✨ 신규 선정' : isRemoved ? '🚫 결시 제외' : '📈 수치 갱신'}
-                                </span>
-                              </div>
-
-                              <div className="p-2 rounded-lg bg-stone-50/90 border border-stone-200/70 space-y-1.5">
-                                {change.oldWinner && (
-                                  <div className="flex justify-between items-center text-[11px] text-stone-500">
-                                    <span>기존: <span className="line-through font-semibold text-stone-600">{change.oldWinner.name}</span> ({change.oldWinner.department})</span>
-                                    <span className="font-mono text-stone-450 line-through">+{change.oldWinner.value}타</span>
-                                  </div>
-                                )}
-                                {change.newWinner ? (
-                                  <div className="flex justify-between items-center text-xs font-bold text-stone-900">
-                                    <span className="text-emerald-700 flex items-center gap-1">
-                                      👉 신규 MVP: <strong>{change.newWinner.name}</strong> ({change.newWinner.department})
-                                    </span>
-                                    <span className="font-mono text-emerald-600 font-extrabold text-sm">+{change.newWinner.value}타</span>
-                                  </div>
-                                ) : isRemoved ? (
-                                  <div className="text-xs font-bold text-rose-600">
-                                    👉 결시 제외 (해당 학년 연속 응시 유효 후보 없음)
-                                  </div>
-                                ) : null}
-                              </div>
-
-                              <p className="text-[10.5px] text-stone-500 leading-relaxed font-medium bg-stone-50/60 p-2 rounded-lg border border-stone-150">
-                                📌 <strong>사유:</strong> {change.reason}
-                              </p>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Month Select Buttons */}
-              <div className="flex flex-wrap gap-2 justify-center py-2 bg-stone-50 border border-stone-200/60 rounded-2xl max-w-xl mx-auto p-2">
-                {sortedMonths.map((m, idx) => {
-                  const isLocked = !!mvpLocks[m];
-                  return (
-                    <button
-                      key={idx}
-                      onClick={() => setSelectedMonth(m)}
-                      className={`px-4 py-2 text-xs font-black rounded-xl transition-all flex items-center gap-1.5 ${
-                        selectedMonth === m 
-                          ? 'bg-indigo-600 text-white shadow-xs' 
-                          : 'text-stone-500 hover:bg-stone-100 hover:text-stone-900 bg-white border border-stone-200/50'
-                      }`}
-                    >
-                      <span>{m} MVP</span>
-                      {isLocked && <span className="text-[10px]" title="마감 완료">🔒</span>}
-                    </button>
-                  );
-                })}
               </div>
 
               {/* Monthly Results Display */}

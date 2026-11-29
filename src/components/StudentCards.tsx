@@ -8,15 +8,31 @@ import { StudentStats } from '../types';
 import { Trophy, Award, Sprout } from 'lucide-react';
 import { getMonthNumber } from '../data';
 
+export interface StudentMvpAward {
+  month: string;
+  category: 'speed' | 'growth';
+  label: string;
+  value: number;
+  comparedMonth?: string;
+}
+
 interface StudentCardsProps {
   stats: StudentStats;
   title: string;
   type: 'english' | 'korean';
   gradeAverage?: number;
   schoolAverage?: number;
+  mvpAwards?: StudentMvpAward[];
 }
 
-export const StudentStatsCard: React.FC<StudentCardsProps> = ({ stats, title, type, gradeAverage, schoolAverage }) => {
+export const StudentStatsCard: React.FC<StudentCardsProps> = ({
+  stats,
+  title,
+  type,
+  gradeAverage,
+  schoolAverage,
+  mvpAwards = []
+}) => {
   const { currentLevel, nextLevel, nextLevelNeeded, percentToNext } = stats;
 
   const isEnglish = type === 'english';
@@ -54,6 +70,45 @@ export const StudentStatsCard: React.FC<StudentCardsProps> = ({ stats, title, ty
     });
     return map;
   }, [validHistory]);
+
+  // 6. 월별 MVP 매핑 및 향상도 구간 연결 매핑
+  const { mvpByMonth, growthSourceMonths, growthAwards } = useMemo(() => {
+    const map: Record<string, StudentMvpAward[]> = {};
+    const sourceSet = new Set<string>();
+    const growths: (StudentMvpAward & { startCol: number; endCol: number; fromMonth: string })[] = [];
+
+    mvpAwards.forEach(award => {
+      if (!map[award.month]) map[award.month] = [];
+      map[award.month].push(award);
+
+      if (award.category === 'growth') {
+        const endIdx = challengeMonths.indexOf(award.month);
+        const fromMonth = award.comparedMonth || (endIdx > 0 ? challengeMonths[endIdx - 1] : '');
+        const startIdx = challengeMonths.indexOf(fromMonth);
+        if (fromMonth) {
+          sourceSet.add(fromMonth);
+        }
+        if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+          growths.push({
+            ...award,
+            fromMonth,
+            startCol: startIdx + 1,
+            endCol: endIdx + 1
+          });
+        }
+      }
+    });
+
+    return { mvpByMonth: map, growthSourceMonths: sourceSet, growthAwards: growths };
+  }, [mvpAwards]);
+
+  const colStartClassMap: Record<number, string> = {
+    1: 'sm:col-start-1',
+    2: 'sm:col-start-2',
+    3: 'sm:col-start-3',
+    4: 'sm:col-start-4',
+    5: 'sm:col-start-5'
+  };
 
   return (
     <div className="bg-white rounded-3xl p-6 shadow-sm border border-emerald-100 bg-linear-to-b from-white to-emerald-50/5 hover:shadow-md transition-shadow">
@@ -146,29 +201,62 @@ export const StudentStatsCard: React.FC<StudentCardsProps> = ({ stats, title, ty
           </div>
         </div>
 
-        {/* 6칸 월별 기록: 5월부터 10월까지, 결시는 그냥 - 로만 표시 */}
-        <div className="space-y-1.5">
-          <p className="text-[11px] font-bold text-stone-500 uppercase tracking-wide">
-            월별 기록
-          </p>
+        {/* 6칸 월별 기록: 5월부터 10월까지, 결시는 그냥 - 로만 표시 + 본인 MVP 표시 */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-bold text-stone-500 uppercase tracking-wide">
+              월별 기록
+            </p>
+            {mvpAwards.length > 0 && (
+              <span className="text-[10px] font-black text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
+                🏅 월간 MVP {mvpAwards.length}회 수상
+              </span>
+            )}
+          </div>
+
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-            {challengeMonths.map(month => {
+            {challengeMonths.map((month, idx) => {
               const speed = monthlySpeedMap[month];
               const hasRecord = speed !== undefined && speed > 0;
               const isHighest = hasRecord && maxSpeed > 0 && speed === maxSpeed;
+              const monthMvps = mvpByMonth[month] || [];
+              const speedMvp = monthMvps.find(m => m.category === 'speed');
+              const growthMvp = monthMvps.find(m => m.category === 'growth');
+              const isGrowthSource = growthSourceMonths.has(month);
+
+              let boxStyle = hasRecord
+                ? 'bg-stone-50/80 border-stone-200/90 shadow-3xs'
+                : 'bg-stone-50/25 border-dashed border-stone-200/60';
+
+              if (speedMvp) {
+                boxStyle = 'bg-amber-50/90 border-amber-300 ring-1 ring-amber-200/80 shadow-xs';
+              } else if (growthMvp) {
+                boxStyle = 'bg-emerald-50/90 border-emerald-400 ring-1 ring-emerald-200/80 shadow-xs';
+              } else if (isGrowthSource) {
+                boxStyle = 'bg-emerald-50/35 border-emerald-300/80 shadow-3xs';
+              }
 
               return (
                 <div 
                   key={month}
-                  className={`p-3 rounded-2xl border text-center transition-all ${
-                    hasRecord 
-                      ? 'bg-stone-50/80 border-stone-200/90 shadow-3xs' 
-                      : 'bg-stone-50/25 border-dashed border-stone-200/60'
-                  }`}
+                  className={`relative p-2.5 sm:p-3 rounded-2xl border text-center transition-all flex flex-col justify-between ${boxStyle}`}
                 >
-                  <span className="text-[11px] font-bold text-stone-500 block mb-1">
+                  {/* 향상도 MVP 연결 화살표 배지 (직전 비교월과 수상월 사이에 표시) */}
+                  {growthMvp && idx > 0 && (
+                    <span
+                      title={`${growthMvp.comparedMonth || challengeMonths[idx - 1]} 대비 +${growthMvp.value}타 향상 MVP`}
+                      className="hidden sm:flex absolute -left-3.5 top-1/2 -translate-y-1/2 z-10 w-5 h-5 rounded-full bg-emerald-600 text-white text-[10px] font-black items-center justify-center shadow-sm ring-2 ring-white"
+                    >
+                      ➔
+                    </span>
+                  )}
+
+                  <span className={`text-[11px] font-bold block mb-1 ${
+                    speedMvp ? 'text-amber-800' : growthMvp || isGrowthSource ? 'text-emerald-800' : 'text-stone-500'
+                  }`}>
                     {month}
                   </span>
+
                   <div className="flex items-center justify-center font-mono">
                     {hasRecord ? (
                       <span className={`text-base sm:text-lg font-black tracking-tight ${
@@ -183,10 +271,61 @@ export const StudentStatsCard: React.FC<StudentCardsProps> = ({ stats, title, ty
                       </span>
                     )}
                   </div>
+
+                  {/* 수상한 MVP 분야 배지 표시 */}
+                  {(speedMvp || growthMvp) && (
+                    <div className="mt-1.5 flex flex-col gap-0.5">
+                      {speedMvp && (
+                        <span className="inline-block px-1 py-0.5 rounded-md bg-amber-200/80 text-amber-900 text-[9px] font-black leading-tight tracking-tight">
+                          🏆 속도 MVP
+                        </span>
+                      )}
+                      {growthMvp && (
+                        <span className="inline-block px-1 py-0.5 rounded-md bg-emerald-600 text-white text-[9px] font-black leading-tight tracking-tight">
+                          🚀 향상 MVP
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
           </div>
+
+          {/* 향상도 MVP 수상 구간 연결 표시 (비교월과 수상월 사이 구간) */}
+          {growthAwards.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              {/* Desktop: aligned directly under the two compared months */}
+              <div className="hidden sm:grid sm:grid-cols-6 gap-2">
+                {growthAwards.map((ga, idx) => (
+                  <div
+                    key={idx}
+                    className={`${colStartClassMap[ga.startCol] || ''} sm:col-span-2 flex items-center justify-center`}
+                  >
+                    <div className="w-full py-1 px-2 rounded-xl bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-100 border border-emerald-300 text-emerald-900 text-[10px] font-black text-center shadow-2xs flex items-center justify-center gap-1">
+                      <span>🚀</span>
+                      <span>{ga.fromMonth}→{ga.month} 향상 MVP</span>
+                      <span className="text-emerald-700 font-mono">+{ga.value}타</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Mobile: full-width badge */}
+              <div className="sm:hidden flex flex-col gap-1.5">
+                {growthAwards.map((ga, idx) => (
+                  <div
+                    key={idx}
+                    className="w-full py-1.5 px-3 rounded-xl bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-300 text-emerald-900 text-[11px] font-black text-center flex items-center justify-center gap-1.5"
+                  >
+                    <span>🚀</span>
+                    <span>{ga.fromMonth} → {ga.month} 최고 향상도 MVP</span>
+                    <span className="text-emerald-700 font-mono font-extrabold">(+{ga.value}타 ▲)</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Progress block bar */}
