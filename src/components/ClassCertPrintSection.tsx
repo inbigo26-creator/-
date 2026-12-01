@@ -37,6 +37,7 @@ interface ClassPairGroup {
   pairKey: string;
   gradeNum: number;
   pairLabel: string;
+  shortPairLabel: string;
   departmentLabel: string;
   classes: ClassGroup[];
   totalCertified: number;
@@ -54,6 +55,12 @@ const getLevelLabel = (points: number): string => {
   if (points === 2) return '2급';
   if (points === 1) return '3급';
   return '미달';
+};
+
+const formatDeptWithGwa = (dept: string): string => {
+  const trimmed = String(dept || '').trim();
+  if (!trimmed) return '공통';
+  return trimmed.endsWith('과') ? trimmed : `${trimmed}과`;
 };
 
 const parseStudentClassInfo = (
@@ -136,10 +143,10 @@ const SingleClassRosterSheet: React.FC<SingleClassSheetProps> = ({
       : 'py-1.5 px-2.5 text-[10px]';
 
   const renderTable = (rows: ClassCertStudentItem[], startIndex: number) => (
-    <table className="w-full border-collapse border border-stone-500 text-stone-900">
+    <table className="w-full table-fixed border-collapse border border-stone-500 text-stone-900">
       <thead>
         <tr className="bg-stone-100 text-stone-800 font-black border-b border-stone-400">
-          <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center w-8`}>
+          <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center w-9`}>
             순번
           </th>
           <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center w-16`}>
@@ -150,19 +157,22 @@ const SingleClassRosterSheet: React.FC<SingleClassSheetProps> = ({
           </th>
           {!useTwoColumns && (
             <>
-              <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center`}>
+              <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center w-24`}>
                 한글 최고
               </th>
-              <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center`}>
+              <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center w-24`}>
                 영어 최고
               </th>
             </>
           )}
-          <th rowSpan={2} className={`${headerPad} border-r border-stone-400 text-center w-14`}>
+          <th rowSpan={2} className={`${headerPad} border-r border-stone-400 text-center w-16`}>
             취득급수
           </th>
-          <th colSpan={3} className="py-1 px-1.5 text-[9.5px] text-center bg-indigo-50/70 text-indigo-950 border-b border-stone-300">
-            선물 수령 체크 (상위 급수는 하위 선물 모두 수령)
+          <th
+            colSpan={3}
+            className="py-1 px-1.5 text-[9.5px] text-center bg-indigo-50/70 text-indigo-950 border-b border-stone-300 w-[144px]"
+          >
+            선물 수령 체크
           </th>
         </tr>
         <tr className="bg-indigo-50/40 text-stone-700 font-black border-b border-stone-500 text-[9.5px]">
@@ -192,7 +202,7 @@ const SingleClassRosterSheet: React.FC<SingleClassSheetProps> = ({
               <td className={`${cellPad} border-r border-stone-300 text-center font-mono font-bold text-stone-900`}>
                 {s.studentId}
               </td>
-              <td className={`${cellPad} border-r border-stone-300 font-bold text-stone-900 whitespace-nowrap`}>
+              <td className={`${cellPad} border-r border-stone-300 font-bold text-stone-900 break-words`}>
                 {s.name}
               </td>
               {!useTwoColumns && (
@@ -236,14 +246,18 @@ const SingleClassRosterSheet: React.FC<SingleClassSheetProps> = ({
           <p className="text-[10px] font-bold text-indigo-700 tracking-wide">
             2026 Speed-Up 인비 타자 챌린지 · 급수별 선물 수령 체크 명단
           </p>
-          <h3 className={`${isCompact || useTwoColumns ? 'text-lg' : 'text-xl'} font-black text-stone-900 tracking-tight mt-0.5`}>
-            {cls.classLabel} 타자 급수 취득 명단{' '}
-            <span className="text-sm font-bold text-stone-500">({cls.department}과)</span>
+          <h3 className="text-xl font-black text-stone-950 tracking-tight mt-0.5 flex flex-wrap items-baseline gap-2.5">
+            <span>
+              {cls.gradeNum}학년 {formatDeptWithGwa(cls.department)} ({cls.classNum}반)
+            </span>
+            <span className="text-[15px] font-extrabold text-stone-800 tracking-normal">
+              ( &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ) 선생님
+            </span>
           </h3>
         </div>
         <div className="text-right shrink-0 space-y-1">
           <div className="text-[10px] text-stone-500 font-medium">
-            출력일: {printDate} · 취득 {count}명 / {cls.totalEnrolled}명 (1급 {cls.level1Count} · 2급 {cls.level2Count} · 3급 {cls.level3Count})
+            출력일: {printDate} · 취득 {count}명 / {cls.totalEnrolled}명
           </div>
           <div className="flex items-center justify-end gap-1.5 text-[10.5px] font-black">
             <span className="px-2 py-0.5 rounded bg-orange-50 border border-orange-200 text-orange-800">
@@ -295,137 +309,173 @@ const PairedClassRosterSheet: React.FC<PairedClassSheetProps> = ({
   printDate,
   isPreview = false,
 }) => {
-  const maxRows = Math.max(...pair.classes.map((c) => c.certifiedStudents.length), 0);
-  const isUltraCompact = maxRows > 34;
-  const isCompact = maxRows >= 25 && maxRows <= 34;
+  const renderHalfClassBlock = (cls: ClassGroup, position: 'top' | 'bottom', hasBottom: boolean) => {
+    const count = cls.certifiedStudents.length;
+    const useTwoColInsideHalf = count > 22;
+    const isUltraCompact = count >= 17 && count <= 22;
+    const isCompact = count >= 13 && count < 17;
 
-  const cellPad = isUltraCompact
-    ? 'py-[1.5px] px-1 text-[9px] leading-tight'
-    : isCompact
-      ? 'py-[2.5px] px-1 text-[9.5px] leading-tight'
-      : 'py-[4px] px-1.5 text-[10.5px] leading-tight';
+    const cellPad = useTwoColInsideHalf
+      ? 'py-[1.5px] px-1.5 text-[9px] leading-tight'
+      : isUltraCompact
+        ? 'py-[2px] px-2 text-[9.5px] leading-tight'
+        : isCompact
+          ? 'py-[3px] px-2 text-[10px] leading-tight'
+          : 'py-[4.5px] px-2.5 text-[11px] leading-tight';
 
-  const headerPad = isUltraCompact || isCompact
-    ? 'py-1 px-1 text-[9px]'
-    : 'py-1.5 px-1.5 text-[9.5px]';
+    const headerPad = useTwoColInsideHalf || isUltraCompact
+      ? 'py-[2px] px-1.5 text-[9px]'
+      : 'py-1 px-2 text-[9.5px]';
 
-  const renderClassColumn = (cls: ClassGroup) => (
-    <div key={cls.classKey} className="min-w-0">
-      {/* Sub-header for this class */}
-      <div className="mb-1.5 pb-1.5 border-b border-stone-700 flex items-center justify-between gap-1">
-        <div className="min-w-0">
-          <span className="text-[13px] font-black text-stone-900">{cls.classLabel}</span>
-          <span className="ml-1 text-[10px] font-bold text-stone-500">
-            ({cls.certifiedStudents.length}/{cls.totalEnrolled}명)
-          </span>
+    const renderTable = (rows: ClassCertStudentItem[], startIdx: number) => (
+      <table className="w-full table-fixed border-collapse border border-stone-500 text-stone-900">
+        <thead>
+          <tr className="bg-stone-100 text-stone-800 font-black border-b border-stone-400">
+            <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center ${useTwoColInsideHalf ? 'w-7' : 'w-10'}`}>
+              순번
+            </th>
+            <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center ${useTwoColInsideHalf ? 'w-14' : 'w-20'}`}>
+              학번
+            </th>
+            <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-left`}>
+              이름
+            </th>
+            <th rowSpan={2} className={`${headerPad} border-r border-stone-400 text-center ${useTwoColInsideHalf ? 'w-12' : 'w-16'}`}>
+              취득급수
+            </th>
+            <th
+              colSpan={3}
+              className={`py-[2px] px-1 text-[9px] text-center bg-indigo-50/80 text-indigo-950 border-b border-stone-300 ${
+                useTwoColInsideHalf ? 'w-[96px]' : 'w-[168px]'
+              }`}
+            >
+              선물 수령 체크
+            </th>
+          </tr>
+          <tr className="bg-indigo-50/40 text-stone-700 font-black border-b border-stone-500 text-[9px]">
+            <th className="py-[2px] px-1 border-r border-stone-300 text-center">3급선물</th>
+            <th className="py-[2px] px-1 border-r border-stone-300 text-center">2급선물</th>
+            <th className="py-[2px] px-1 text-center">1급선물</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((s, idx) => {
+            const seq = startIdx + idx + 1;
+            const badgeStyle =
+              s.finalPoints === 3
+                ? 'bg-amber-50 text-amber-900 border-amber-300'
+                : s.finalPoints === 2
+                  ? 'bg-slate-100 text-slate-800 border-slate-300'
+                  : 'bg-orange-50 text-orange-900 border-orange-300';
+
+            return (
+              <tr
+                key={s.studentId}
+                className={`border-b border-stone-300 ${idx % 2 === 1 ? 'bg-stone-50/50' : 'bg-white'}`}
+              >
+                <td className={`${cellPad} border-r border-stone-300 text-center font-mono text-stone-500`}>
+                  {seq}
+                </td>
+                <td className={`${cellPad} border-r border-stone-300 text-center font-mono font-bold text-stone-900`}>
+                  {s.studentId}
+                </td>
+                <td className={`${cellPad} border-r border-stone-300 font-bold text-stone-900 break-words`}>
+                  {s.name}
+                </td>
+                <td className={`${cellPad} border-r border-stone-400 text-center`}>
+                  <span className={`inline-block px-1.5 py-[0.5px] rounded border font-black text-[9.5px] ${badgeStyle}`}>
+                    {getLevelLabel(s.finalPoints)}
+                  </span>
+                </td>
+                <td className={`${cellPad} border-r border-stone-300 text-center`}>
+                  <GiftCheckCell eligible={s.finalPoints >= 1} compact={isUltraCompact || useTwoColInsideHalf} />
+                </td>
+                <td className={`${cellPad} border-r border-stone-300 text-center`}>
+                  <GiftCheckCell eligible={s.finalPoints >= 2} compact={isUltraCompact || useTwoColInsideHalf} />
+                </td>
+                <td className={`${cellPad} text-center`}>
+                  <GiftCheckCell eligible={s.finalPoints >= 3} compact={isUltraCompact || useTwoColInsideHalf} />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    );
+
+    const half = Math.ceil(count / 2);
+
+    return (
+      <div
+        key={cls.classKey}
+        className={`${
+          isPreview
+            ? `min-h-[240px] ${position === 'top' && hasBottom ? 'pb-4 mb-4 border-b border-dashed border-stone-300' : ''}`
+            : `print-half-block ${position === 'top' && hasBottom ? 'pb-2 mb-2 border-b border-dashed border-stone-400' : ''}`
+        }`}
+      >
+        {/* Class Sub-header */}
+        <div className="mb-1.5 pb-1 border-b border-stone-800 flex items-center justify-between gap-2">
+          <div className="flex items-baseline gap-2">
+            <span className="text-[14px] font-black text-stone-950">{cls.classLabel}</span>
+            <span className="text-[10.5px] font-bold text-stone-500">
+              취득 {count}명 / 재적 {cls.totalEnrolled}명 (1급 {cls.level1Count} · 2급 {cls.level2Count} · 3급 {cls.level3Count})
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 text-[10px] font-black shrink-0">
+            <span className="px-2 py-[1px] rounded bg-orange-50 border border-orange-200 text-orange-800">
+              3급 선물: {cls.gift3Count}개
+            </span>
+            <span className="px-2 py-[1px] rounded bg-slate-100 border border-slate-300 text-slate-800">
+              2급 선물: {cls.gift2Count}개
+            </span>
+            <span className="px-2 py-[1px] rounded bg-amber-50 border border-amber-300 text-amber-900">
+              1급 선물: {cls.gift1Count}개
+            </span>
+          </div>
         </div>
-        <div className="flex items-center gap-1 text-[9px] font-black shrink-0">
-          <span className="px-1.5 py-[1px] rounded bg-orange-50 border border-orange-200 text-orange-800">
-            3급:{cls.gift3Count}
-          </span>
-          <span className="px-1.5 py-[1px] rounded bg-slate-100 border border-slate-300 text-slate-800">
-            2급:{cls.gift2Count}
-          </span>
-          <span className="px-1.5 py-[1px] rounded bg-amber-50 border border-amber-300 text-amber-900">
-            1급:{cls.gift1Count}
-          </span>
-        </div>
+
+        {count === 0 ? (
+          <div className="py-10 text-center text-xs text-stone-400 font-semibold border border-dashed border-stone-300 rounded-lg">
+            1급~3급 취득 학생이 없습니다.
+          </div>
+        ) : useTwoColInsideHalf ? (
+          <div className="grid grid-cols-2 gap-2.5 items-start">
+            <div>{renderTable(cls.certifiedStudents.slice(0, half), 0)}</div>
+            <div>{renderTable(cls.certifiedStudents.slice(half), half)}</div>
+          </div>
+        ) : (
+          renderTable(cls.certifiedStudents, 0)
+        )}
       </div>
+    );
+  };
 
-      {cls.certifiedStudents.length === 0 ? (
-        <div className="py-8 text-center text-[11px] text-stone-400 font-semibold border border-dashed border-stone-300 rounded-lg">
-          1~3급 취득자 없음
-        </div>
-      ) : (
-        <table className="w-full border-collapse border border-stone-500 text-stone-900">
-          <thead>
-            <tr className="bg-stone-100 text-stone-800 font-black border-b border-stone-400">
-              <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center w-6`}>
-                순
-              </th>
-              <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center w-12`}>
-                학번
-              </th>
-              <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-left`}>
-                이름
-              </th>
-              <th rowSpan={2} className={`${headerPad} border-r border-stone-400 text-center w-10`}>
-                급수
-              </th>
-              <th colSpan={3} className="py-[2px] px-1 text-[8.5px] text-center bg-indigo-50/80 text-indigo-950 border-b border-stone-300">
-            선물 수령 체크
-              </th>
-            </tr>
-            <tr className="bg-indigo-50/40 text-stone-700 font-black border-b border-stone-500 text-[8.5px]">
-              <th className="py-[2px] px-0.5 border-r border-stone-300 text-center w-8">3급</th>
-              <th className="py-[2px] px-0.5 border-r border-stone-300 text-center w-8">2급</th>
-              <th className="py-[2px] px-0.5 text-center w-8">1급</th>
-            </tr>
-          </thead>
-          <tbody>
-            {cls.certifiedStudents.map((s, idx) => {
-              const badgeStyle =
-                s.finalPoints === 3
-                  ? 'bg-amber-50 text-amber-900 border-amber-300'
-                  : s.finalPoints === 2
-                    ? 'bg-slate-100 text-slate-800 border-slate-300'
-                    : 'bg-orange-50 text-orange-900 border-orange-300';
-
-              return (
-                <tr
-                  key={s.studentId}
-                  className={`border-b border-stone-300 ${idx % 2 === 1 ? 'bg-stone-50/50' : 'bg-white'}`}
-                >
-                  <td className={`${cellPad} border-r border-stone-300 text-center font-mono text-stone-500`}>
-                    {idx + 1}
-                  </td>
-                  <td className={`${cellPad} border-r border-stone-300 text-center font-mono font-bold text-stone-900`}>
-                    {s.studentId}
-                  </td>
-                  <td className={`${cellPad} border-r border-stone-300 font-bold text-stone-900 whitespace-nowrap`}>
-                    {s.name}
-                  </td>
-                  <td className={`${cellPad} border-r border-stone-400 text-center`}>
-                    <span className={`inline-block px-1 py-[0.5px] rounded border font-black text-[9px] ${badgeStyle}`}>
-                      {getLevelLabel(s.finalPoints)}
-                    </span>
-                  </td>
-                  <td className={`${cellPad} border-r border-stone-300 text-center`}>
-                    <GiftCheckCell eligible={s.finalPoints >= 1} compact={isCompact || isUltraCompact} />
-                  </td>
-                  <td className={`${cellPad} border-r border-stone-300 text-center`}>
-                    <GiftCheckCell eligible={s.finalPoints >= 2} compact={isCompact || isUltraCompact} />
-                  </td>
-                  <td className={`${cellPad} text-center`}>
-                    <GiftCheckCell eligible={s.finalPoints >= 3} compact={isCompact || isUltraCompact} />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-    </div>
-  );
+  const topClass = pair.classes[0];
+  const bottomClass = pair.classes[1];
 
   return (
-    <div className={isPreview ? 'bg-white border border-stone-200 rounded-2xl p-5 shadow-xs space-y-3' : 'print-class-page'}>
-      {/* Page Top Header */}
-      <div className="pb-2 mb-2.5 border-b-2 border-stone-800 flex items-end justify-between gap-3">
+    <div className={isPreview ? 'bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 shadow-xs space-y-3' : 'print-class-page'}>
+      {/* Big Department + Teacher Handwriting Blank Header */}
+      <div className="pb-2 mb-2.5 border-b-2 border-stone-900 flex items-end justify-between gap-4">
         <div>
-          <p className="text-[9.5px] font-bold text-indigo-700 tracking-wide">
-            2026 Speed-Up 인비 타자 챌린지 · 반별 선물 수령 체크 명단
+          <p className="text-[10px] font-bold text-indigo-700 tracking-wide">
+            2026 Speed-Up 인비 타자 챌린지 · 급수별 선물 수령 체크 명단 ({pair.shortPairLabel})
           </p>
-          <h3 className="text-base font-black text-stone-900 tracking-tight">
-            {pair.pairLabel}{' '}
-            <span className="text-xs font-bold text-stone-500">({pair.departmentLabel})</span>
+          <h3 className="text-[22px] font-black text-stone-950 tracking-tight leading-tight mt-0.5 flex flex-wrap items-baseline gap-3">
+            <span>
+              {pair.gradeNum}학년 {pair.departmentLabel}
+            </span>
+            <span className="text-[16px] font-extrabold text-stone-800 tracking-normal">
+              ( &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ) 선생님
+            </span>
           </h3>
         </div>
-        <div className="text-right shrink-0 space-y-0.5">
-          <div className="text-[9.5px] text-stone-500 font-medium">
+        <div className="text-right shrink-0 space-y-1">
+          <div className="text-[10px] text-stone-500 font-medium">
             출력일: {printDate} · 총 취득 {pair.totalCertified}명
           </div>
-          <div className="flex items-center justify-end gap-1 text-[9.5px] font-black">
+          <div className="flex items-center justify-end gap-1.5 text-[10px] font-black">
             <span className="px-1.5 py-[1px] rounded bg-orange-50 border border-orange-200 text-orange-800">
               3급선물 합계 {pair.gift3Total}개
             </span>
@@ -439,9 +489,10 @@ const PairedClassRosterSheet: React.FC<PairedClassSheetProps> = ({
         </div>
       </div>
 
-      {/* 2 Classes Side-by-Side */}
-      <div className={`grid gap-3.5 items-start ${pair.classes.length === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
-        {pair.classes.map((cls) => renderClassColumn(cls))}
+      {/* Top Half (앞반) & Bottom Half (뒷반) */}
+      <div>
+        {topClass && renderHalfClassBlock(topClass, 'top', Boolean(bottomClass))}
+        {bottomClass && renderHalfClassBlock(bottomClass, 'bottom', true)}
       </div>
 
       {/* Footer */}
@@ -449,7 +500,9 @@ const PairedClassRosterSheet: React.FC<PairedClassSheetProps> = ({
         <span>
           ※ 1급 취득자는 1·2·3급 선물 모두 지급 / 2급은 2·3급 선물 / 3급은 3급 선물 지급 (체크란 모두 확인)
         </span>
-        <span className="font-bold text-stone-700">{pair.pairLabel} (1장)</span>
+        <span className="font-bold text-stone-700">
+          {pair.gradeNum}학년 {pair.departmentLabel} · {pair.shortPairLabel} (1장)
+        </span>
       </div>
     </div>
   );
@@ -570,18 +623,18 @@ export function ClassCertPrintSection({
           if (totalCertified === 0) continue;
 
           const pairKey = chunk.map((c) => c.classKey).join('+');
-          const pairLabel =
-            chunk.length === 2
-              ? `${gradeNum}학년 ${chunk[0].classNum}·${chunk[1].classNum}반`
-              : `${gradeNum}학년 ${chunk[0].classNum}반`;
+          const shortPairLabel =
+            chunk.length === 2 ? `${chunk[0].classNum}·${chunk[1].classNum}반` : `${chunk[0].classNum}반`;
+          const pairLabel = `${gradeNum}학년 ${shortPairLabel}`;
 
           const depts = Array.from(new Set(chunk.map((c) => c.department).filter(Boolean)));
-          const departmentLabel = depts.map((d) => `${d}과`).join(' · ');
+          const departmentLabel = depts.map((d) => formatDeptWithGwa(d)).join(' · ');
 
           pairs.push({
             pairKey,
             gradeNum,
             pairLabel,
+            shortPairLabel,
             departmentLabel,
             classes: chunk,
             totalCertified,
@@ -683,7 +736,7 @@ export function ClassCertPrintSection({
               1급 학생은 1·2·3급 선물을 모두 받을 수 있도록 급수별 체크박스를 제공합니다.{' '}
               <strong className="text-indigo-700">
                 {layoutMode === 'paired'
-                  ? '한 장에 2반씩(1·2반, 3·4반…) 묶어 A4 1페이지씩'
+                  ? 'A4 용지를 위(앞반)·아래(뒷반)로 나누어 2반씩 1장'
                   : '한 반당 A4 1페이지씩'}
               </strong>{' '}
               인쇄됩니다.
@@ -691,7 +744,7 @@ export function ClassCertPrintSection({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* Layout mode toggle: 2반씩 묶어 1장 vs 1반씩 1장 */}
+            {/* Layout mode toggle */}
             <div className="inline-flex p-0.5 bg-stone-100 rounded-xl border border-stone-200 text-[11px]">
               <button
                 type="button"
@@ -702,7 +755,7 @@ export function ClassCertPrintSection({
                     : 'text-stone-600 hover:text-stone-900'
                 }`}
               >
-                2반씩 묶어 1장
+                위·아래 2반씩 1장
               </button>
               <button
                 type="button"
@@ -746,7 +799,7 @@ export function ClassCertPrintSection({
               <Layers className="h-3.5 w-3.5" />
               <span>
                 모두 인쇄 ({totalPrintableSheets}장 ·{' '}
-                {layoutMode === 'paired' ? '한 장에 2반씩' : '반당 1장'})
+                {layoutMode === 'paired' ? '위·아래 2반씩' : '반당 1장'})
               </span>
             </button>
           </div>
@@ -764,7 +817,7 @@ export function ClassCertPrintSection({
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-black text-stone-700 flex items-center gap-1">
                     <Users className="h-3.5 w-3.5 text-indigo-600" />
-                    {layoutMode === 'paired' ? '학년·반 묶음 선택:' : '학년·반 선택:'}
+                    {layoutMode === 'paired' ? '학년·학과(2반 묶음) 선택:' : '학년-반 선택:'}
                   </span>
                   <select
                     value={selectedKey}
@@ -773,14 +826,14 @@ export function ClassCertPrintSection({
                   >
                     <option value="all">
                       전체 모두 보기 ({totalPrintableSheets}장 ·{' '}
-                      {layoutMode === 'paired' ? '2반씩 묶음' : '1반씩'})
+                      {layoutMode === 'paired' ? '위·아래 2반씩' : '1반씩'})
                     </option>
                     {layoutMode === 'paired'
                       ? gradeBucketsPaired.map(([gradeNum, list]) => (
                           <optgroup key={gradeNum} label={`${gradeNum}학년`}>
                             {list.map((p) => (
                               <option key={p.pairKey} value={p.pairKey}>
-                                {p.pairLabel} ({p.departmentLabel} · 총 {p.totalCertified}명)
+                                {p.gradeNum}학년 {p.departmentLabel} ({p.shortPairLabel} · 총 {p.totalCertified}명)
                               </option>
                             ))}
                           </optgroup>
@@ -789,7 +842,7 @@ export function ClassCertPrintSection({
                           <optgroup key={gradeNum} label={`${gradeNum}학년`}>
                             {list.map((c) => (
                               <option key={c.classKey} value={c.classKey}>
-                                {c.classLabel} ({c.department}과 · 취득 {c.certifiedStudents.length}명)
+                                {c.classLabel} ({formatDeptWithGwa(c.department)} · 취득 {c.certifiedStudents.length}명)
                               </option>
                             ))}
                           </optgroup>
@@ -834,7 +887,6 @@ export function ClassCertPrintSection({
                         </span>
                         {list.map((p) => {
                           const isSelected = selectedKey === p.pairKey;
-                          const shortLabel = p.classes.map((c) => `${c.classNum}`).join('·') + '반';
                           return (
                             <button
                               key={p.pairKey}
@@ -846,7 +898,9 @@ export function ClassCertPrintSection({
                                   : 'bg-white text-stone-700 border-stone-200 hover:border-indigo-300 hover:bg-indigo-50/40'
                               }`}
                             >
-                              <span>{shortLabel}</span>
+                              <span>
+                                {p.shortPairLabel} ({p.departmentLabel})
+                              </span>
                               <span
                                 className={`text-[9.5px] font-mono px-1 rounded ${
                                   isSelected ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-700'
@@ -912,7 +966,7 @@ export function ClassCertPrintSection({
                   <span className="font-bold text-stone-600">
                     전체 인쇄 미리보기 — 총{' '}
                     <strong className="text-indigo-700 font-mono">{totalPrintableSheets}장</strong> (
-                    {layoutMode === 'paired' ? '한 장에 2반씩 묶음' : '한 반당 1장'})
+                    {layoutMode === 'paired' ? 'A4 상단 앞반 · 하단 뒷반' : '한 반당 1장'})
                   </span>
                   <span className="text-[10.5px] text-stone-400 font-medium">
                     각 반 학번 오름차순 정렬
@@ -939,7 +993,10 @@ export function ClassCertPrintSection({
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs px-1">
                   <span className="font-bold text-stone-600">
-                    <strong className="text-indigo-700">{selectedPairGroup.pairLabel}</strong> 인쇄 미리보기 (1장)
+                    <strong className="text-indigo-700">
+                      {selectedPairGroup.gradeNum}학년 {selectedPairGroup.departmentLabel} ({selectedPairGroup.shortPairLabel})
+                    </strong>{' '}
+                    인쇄 미리보기 (1장 · 위 앞반 / 아래 뒷반)
                   </span>
                   <span className="text-[10.5px] text-stone-400 font-medium">
                     학번 오름차순 정렬

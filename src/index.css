@@ -68,4 +68,12 @@
     left: 0 !important;
     right: 0 !important;
   }
+
+  .print-half-block {
+    display: block !important;
+    height: 118mm !important;
+    max-height: 118mm !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+  }
 }
