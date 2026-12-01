@@ -246,12 +246,12 @@ const SingleClassRosterSheet: React.FC<SingleClassSheetProps> = ({
           <p className="text-[10px] font-bold text-indigo-700 tracking-wide">
             2026 Speed-Up 인비 타자 챌린지 · 급수별 선물 수령 체크 명단
           </p>
-          <h3 className="text-xl font-black text-stone-950 tracking-tight mt-0.5 flex flex-wrap items-baseline gap-2.5">
+          <h3 className="text-xl font-black text-stone-950 tracking-tight mt-0.5 flex flex-wrap items-baseline gap-3">
             <span>
               {cls.gradeNum}학년 {formatDeptWithGwa(cls.department)} ({cls.classNum}반)
             </span>
-            <span className="text-[15px] font-extrabold text-stone-800 tracking-normal">
-              ( &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ) 선생님
+            <span className="text-[18px] font-extrabold text-stone-850 tracking-normal inline-flex items-baseline">
+              (<span className="inline-block w-28" />) 선생님
             </span>
           </h3>
         </div>
@@ -462,12 +462,12 @@ const PairedClassRosterSheet: React.FC<PairedClassSheetProps> = ({
           <p className="text-[10px] font-bold text-indigo-700 tracking-wide">
             2026 Speed-Up 인비 타자 챌린지 · 급수별 선물 수령 체크 명단 ({pair.shortPairLabel})
           </p>
-          <h3 className="text-[22px] font-black text-stone-950 tracking-tight leading-tight mt-0.5 flex flex-wrap items-baseline gap-3">
+          <h3 className="text-[22px] font-black text-stone-950 tracking-tight leading-tight mt-0.5 flex flex-wrap items-baseline gap-3.5">
             <span>
               {pair.gradeNum}학년 {pair.departmentLabel}
             </span>
-            <span className="text-[16px] font-extrabold text-stone-800 tracking-normal">
-              ( &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; ) 선생님
+            <span className="text-[19px] font-extrabold text-stone-850 tracking-normal inline-flex items-baseline">
+              (<span className="inline-block w-32" />) 선생님
             </span>
           </h3>
         </div>
