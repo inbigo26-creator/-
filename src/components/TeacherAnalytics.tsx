@@ -5,9 +5,10 @@ import {
   Award, TrendingUp, BarChart2, CheckCircle, Users, Lightbulb, 
   Settings, HelpCircle, Flame, Calendar, Trophy, AlertCircle, 
   ChevronRight, RefreshCw, Star, Info, UserCheck, ShieldAlert,
-  Search, Lock, Unlock, Copy, Check, FileSpreadsheet, Download
+  Search, Lock, Unlock, Copy, Check, FileSpreadsheet, Download, Printer
 } from 'lucide-react';
 import { exportIntegratedAnalyticsWorkbook } from '../utils/excelExport';
+import { ClassCertPrintSection } from './ClassCertPrintSection';
 
 interface TeacherAnalyticsProps {
   authDb: StudentAuth[];
@@ -1259,6 +1260,21 @@ export function TeacherAnalytics({
             <button
               type="button"
               onClick={() => {
+                setActiveTab('achievement');
+                setTimeout(() => {
+                  document.getElementById('class-cert-print-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 80);
+              }}
+              className="px-4 py-2.5 rounded-2xl text-xs font-extrabold text-indigo-800 bg-indigo-50 hover:bg-indigo-100 shadow-xs transition-all flex items-center gap-2 cursor-pointer border border-indigo-200"
+            >
+              <Printer className="h-4 w-4 text-indigo-600" />
+              <span>반별 급수 명단 인쇄</span>
+            </button>
+          )}
+          {hasData && (
+            <button
+              type="button"
+              onClick={() => {
                 exportIntegratedAnalyticsWorkbook({
                   students: studentCertificates,
                   englishDb,
@@ -1725,6 +1741,9 @@ export function TeacherAnalytics({
                   </div>
                 );
               })()}
+
+              {/* 🖨️ 반별 타자 급수 취득 명단 출력 (1급·2급·3급, 반당 1장 인쇄) */}
+              <ClassCertPrintSection studentCertificates={studentCertificates} />
 
               {/* Student detail lookup table inside teacher area */}
               <div id="student-record-master" className="bg-white rounded-2xl border border-stone-200/60 p-6 space-y-6 shadow-2xs overflow-hidden">
