@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { Printer, CheckCircle2, Users, Layers } from 'lucide-react';
+import { Printer, CheckCircle2, Users, Layers, Gift } from 'lucide-react';
 
 export interface ClassCertStudentItem {
   studentId: string;
@@ -28,7 +28,24 @@ interface ClassGroup {
   level1Count: number;
   level2Count: number;
   level3Count: number;
+  gift3Count: number; // 1급 + 2급 + 3급
+  gift2Count: number; // 1급 + 2급
+  gift1Count: number; // 1급
 }
+
+interface ClassPairGroup {
+  pairKey: string;
+  gradeNum: number;
+  pairLabel: string;
+  departmentLabel: string;
+  classes: ClassGroup[];
+  totalCertified: number;
+  gift3Total: number;
+  gift2Total: number;
+  gift1Total: number;
+}
+
+type PrintLayoutMode = 'paired' | 'single';
 
 const cleanStudentId = (id: string) => String(id || '').trim().replace(/[^0-9A-Za-z]/g, '');
 
@@ -77,13 +94,27 @@ const getPrintDateString = (): string => {
   return `${y}.${m}.${day}`;
 };
 
-interface ClassRosterSheetProps {
+const GiftCheckCell: React.FC<{ eligible: boolean; compact?: boolean }> = ({ eligible, compact }) => (
+  <div className="flex items-center justify-center">
+    {eligible ? (
+      <span
+        className={`inline-block border-[1.5px] border-stone-800 rounded-[2px] bg-white ${
+          compact ? 'w-3 h-3' : 'w-3.5 h-3.5'
+        }`}
+      />
+    ) : (
+      <span className="text-stone-300 font-normal select-none">-</span>
+    )}
+  </div>
+);
+
+interface SingleClassSheetProps {
   cls: ClassGroup;
   printDate: string;
   isPreview?: boolean;
 }
 
-const ClassRosterSheet: React.FC<ClassRosterSheetProps> = ({
+const SingleClassRosterSheet: React.FC<SingleClassSheetProps> = ({
   cls,
   printDate,
   isPreview = false,
@@ -96,30 +127,48 @@ const ClassRosterSheet: React.FC<ClassRosterSheetProps> = ({
     ? 'py-[2px] px-1.5 text-[9.5px]'
     : isCompact
       ? 'py-[2.5px] px-2 text-[10px]'
-      : 'py-[5px] px-2.5 text-[11px]';
+      : 'py-[4.5px] px-2.5 text-[11px]';
 
   const headerPad = useTwoColumns
     ? 'py-1 px-1.5 text-[9px]'
     : isCompact
-      ? 'py-1.5 px-2 text-[9.5px]'
-      : 'py-2 px-2.5 text-[10px]';
+      ? 'py-1 px-2 text-[9.5px]'
+      : 'py-1.5 px-2.5 text-[10px]';
 
   const renderTable = (rows: ClassCertStudentItem[], startIndex: number) => (
-    <table className="w-full border-collapse border border-stone-400 text-stone-900">
+    <table className="w-full border-collapse border border-stone-500 text-stone-900">
       <thead>
         <tr className="bg-stone-100 text-stone-800 font-black border-b border-stone-400">
-          <th className={`${headerPad} border-r border-stone-300 text-center w-9`}>순번</th>
-          <th className={`${headerPad} border-r border-stone-300 text-center w-16`}>학번</th>
-          <th className={`${headerPad} border-r border-stone-300 text-left`}>이름</th>
+          <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center w-8`}>
+            순번
+          </th>
+          <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center w-16`}>
+            학번
+          </th>
+          <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-left`}>
+            이름
+          </th>
           {!useTwoColumns && (
             <>
-              <th className={`${headerPad} border-r border-stone-300 text-center`}>한글 최고</th>
-              <th className={`${headerPad} border-r border-stone-300 text-center`}>영어 최고</th>
-              <th className={`${headerPad} border-r border-stone-300 text-center w-14`}>달성월</th>
+              <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center`}>
+                한글 최고
+              </th>
+              <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center`}>
+                영어 최고
+              </th>
             </>
           )}
-          <th className={`${headerPad} border-r border-stone-300 text-center w-16`}>취득 급수</th>
-          <th className={`${headerPad} text-center w-12`}>확인</th>
+          <th rowSpan={2} className={`${headerPad} border-r border-stone-400 text-center w-14`}>
+            취득급수
+          </th>
+          <th colSpan={3} className="py-1 px-1.5 text-[9.5px] text-center bg-indigo-50/70 text-indigo-950 border-b border-stone-300">
+            선물 수령 체크 (상위 급수는 하위 선물 모두 수령)
+          </th>
+        </tr>
+        <tr className="bg-indigo-50/40 text-stone-700 font-black border-b border-stone-500 text-[9.5px]">
+          <th className="py-1 px-1 border-r border-stone-300 text-center w-12">3급선물</th>
+          <th className="py-1 px-1 border-r border-stone-300 text-center w-12">2급선물</th>
+          <th className="py-1 px-1 text-center w-12">1급선물</th>
         </tr>
       </thead>
       <tbody>
@@ -154,17 +203,22 @@ const ClassRosterSheet: React.FC<ClassRosterSheetProps> = ({
                   <td className={`${cellPad} border-r border-stone-300 text-center font-mono text-stone-700`}>
                     {s.maxEngSpeed}타 <span className="text-stone-500">({getLevelLabel(s.engPoints)})</span>
                   </td>
-                  <td className={`${cellPad} border-r border-stone-300 text-center font-medium text-stone-700`}>
-                    {s.levelAchievedMonth}
-                  </td>
                 </>
               )}
-              <td className={`${cellPad} border-r border-stone-300 text-center`}>
+              <td className={`${cellPad} border-r border-stone-400 text-center`}>
                 <span className={`inline-block px-1.5 py-[1px] rounded border font-black ${badgeStyle}`}>
                   {getLevelLabel(s.finalPoints)}
                 </span>
               </td>
-              <td className={`${cellPad} text-center`} />
+              <td className={`${cellPad} border-r border-stone-300 text-center`}>
+                <GiftCheckCell eligible={s.finalPoints >= 1} compact={useTwoColumns || isCompact} />
+              </td>
+              <td className={`${cellPad} border-r border-stone-300 text-center`}>
+                <GiftCheckCell eligible={s.finalPoints >= 2} compact={useTwoColumns || isCompact} />
+              </td>
+              <td className={`${cellPad} text-center`}>
+                <GiftCheckCell eligible={s.finalPoints >= 3} compact={useTwoColumns || isCompact} />
+              </td>
             </tr>
           );
         })}
@@ -180,7 +234,7 @@ const ClassRosterSheet: React.FC<ClassRosterSheetProps> = ({
       <div className={`${isCompact || useTwoColumns ? 'pb-2 mb-2.5' : 'pb-3 mb-3.5'} border-b-2 border-stone-800 flex items-end justify-between gap-4`}>
         <div>
           <p className="text-[10px] font-bold text-indigo-700 tracking-wide">
-            2026 Speed-Up 인비 타자 챌린지 · 자격 급수 인증 명단
+            2026 Speed-Up 인비 타자 챌린지 · 급수별 선물 수령 체크 명단
           </p>
           <h3 className={`${isCompact || useTwoColumns ? 'text-lg' : 'text-xl'} font-black text-stone-900 tracking-tight mt-0.5`}>
             {cls.classLabel} 타자 급수 취득 명단{' '}
@@ -188,19 +242,18 @@ const ClassRosterSheet: React.FC<ClassRosterSheetProps> = ({
           </h3>
         </div>
         <div className="text-right shrink-0 space-y-1">
-          <div className="text-[10px] text-stone-500 font-medium">출력일: {printDate}</div>
+          <div className="text-[10px] text-stone-500 font-medium">
+            출력일: {printDate} · 취득 {count}명 / {cls.totalEnrolled}명 (1급 {cls.level1Count} · 2급 {cls.level2Count} · 3급 {cls.level3Count})
+          </div>
           <div className="flex items-center justify-end gap-1.5 text-[10.5px] font-black">
-            <span className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800">
-              취득 {count}명 / {cls.totalEnrolled}명
+            <span className="px-2 py-0.5 rounded bg-orange-50 border border-orange-200 text-orange-800">
+              3급 선물: {cls.gift3Count}개
             </span>
-            <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-800">
-              1급 {cls.level1Count}
+            <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-800">
+              2급 선물: {cls.gift2Count}개
             </span>
-            <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700">
-              2급 {cls.level2Count}
-            </span>
-            <span className="px-1.5 py-0.5 rounded bg-orange-50 border border-orange-200 text-orange-800">
-              3급 {cls.level3Count}
+            <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-900">
+              1급 선물: {cls.gift1Count}개
             </span>
           </div>
         </div>
@@ -223,9 +276,180 @@ const ClassRosterSheet: React.FC<ClassRosterSheetProps> = ({
       {/* Footer */}
       <div className={`${isPreview ? 'pt-2 border-t border-stone-200' : 'print-class-footer pt-1.5 border-t border-stone-300'} flex items-center justify-between text-[9.5px] text-stone-500 font-medium`}>
         <span>
-          ※ 자격 기준: 한글·영어 모두 통과 (1급 350/200타, 2급 250/150타, 3급 150/100타 이상) · 1·2·3급 취득자만 포함
+          ※ 선물 지급 기준: 1급(1·2·3급 선물 모두) / 2급(2·3급 선물) / 3급(3급 선물) · 타자 꿈나무 및 제외자 미포함
         </span>
         <span className="font-bold text-stone-700">{cls.classLabel} (1장)</span>
+      </div>
+    </div>
+  );
+};
+
+interface PairedClassSheetProps {
+  pair: ClassPairGroup;
+  printDate: string;
+  isPreview?: boolean;
+}
+
+const PairedClassRosterSheet: React.FC<PairedClassSheetProps> = ({
+  pair,
+  printDate,
+  isPreview = false,
+}) => {
+  const maxRows = Math.max(...pair.classes.map((c) => c.certifiedStudents.length), 0);
+  const isUltraCompact = maxRows > 34;
+  const isCompact = maxRows >= 25 && maxRows <= 34;
+
+  const cellPad = isUltraCompact
+    ? 'py-[1.5px] px-1 text-[9px] leading-tight'
+    : isCompact
+      ? 'py-[2.5px] px-1 text-[9.5px] leading-tight'
+      : 'py-[4px] px-1.5 text-[10.5px] leading-tight';
+
+  const headerPad = isUltraCompact || isCompact
+    ? 'py-1 px-1 text-[9px]'
+    : 'py-1.5 px-1.5 text-[9.5px]';
+
+  const renderClassColumn = (cls: ClassGroup) => (
+    <div key={cls.classKey} className="min-w-0">
+      {/* Sub-header for this class */}
+      <div className="mb-1.5 pb-1.5 border-b border-stone-700 flex items-center justify-between gap-1">
+        <div className="min-w-0">
+          <span className="text-[13px] font-black text-stone-900">{cls.classLabel}</span>
+          <span className="ml-1 text-[10px] font-bold text-stone-500">
+            ({cls.certifiedStudents.length}/{cls.totalEnrolled}명)
+          </span>
+        </div>
+        <div className="flex items-center gap-1 text-[9px] font-black shrink-0">
+          <span className="px-1.5 py-[1px] rounded bg-orange-50 border border-orange-200 text-orange-800">
+            3급:{cls.gift3Count}
+          </span>
+          <span className="px-1.5 py-[1px] rounded bg-slate-100 border border-slate-300 text-slate-800">
+            2급:{cls.gift2Count}
+          </span>
+          <span className="px-1.5 py-[1px] rounded bg-amber-50 border border-amber-300 text-amber-900">
+            1급:{cls.gift1Count}
+          </span>
+        </div>
+      </div>
+
+      {cls.certifiedStudents.length === 0 ? (
+        <div className="py-8 text-center text-[11px] text-stone-400 font-semibold border border-dashed border-stone-300 rounded-lg">
+          1~3급 취득자 없음
+        </div>
+      ) : (
+        <table className="w-full border-collapse border border-stone-500 text-stone-900">
+          <thead>
+            <tr className="bg-stone-100 text-stone-800 font-black border-b border-stone-400">
+              <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center w-6`}>
+                순
+              </th>
+              <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-center w-12`}>
+                학번
+              </th>
+              <th rowSpan={2} className={`${headerPad} border-r border-stone-300 text-left`}>
+                이름
+              </th>
+              <th rowSpan={2} className={`${headerPad} border-r border-stone-400 text-center w-10`}>
+                급수
+              </th>
+              <th colSpan={3} className="py-[2px] px-1 text-[8.5px] text-center bg-indigo-50/80 text-indigo-950 border-b border-stone-300">
+            선물 수령 체크
+              </th>
+            </tr>
+            <tr className="bg-indigo-50/40 text-stone-700 font-black border-b border-stone-500 text-[8.5px]">
+              <th className="py-[2px] px-0.5 border-r border-stone-300 text-center w-8">3급</th>
+              <th className="py-[2px] px-0.5 border-r border-stone-300 text-center w-8">2급</th>
+              <th className="py-[2px] px-0.5 text-center w-8">1급</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cls.certifiedStudents.map((s, idx) => {
+              const badgeStyle =
+                s.finalPoints === 3
+                  ? 'bg-amber-50 text-amber-900 border-amber-300'
+                  : s.finalPoints === 2
+                    ? 'bg-slate-100 text-slate-800 border-slate-300'
+                    : 'bg-orange-50 text-orange-900 border-orange-300';
+
+              return (
+                <tr
+                  key={s.studentId}
+                  className={`border-b border-stone-300 ${idx % 2 === 1 ? 'bg-stone-50/50' : 'bg-white'}`}
+                >
+                  <td className={`${cellPad} border-r border-stone-300 text-center font-mono text-stone-500`}>
+                    {idx + 1}
+                  </td>
+                  <td className={`${cellPad} border-r border-stone-300 text-center font-mono font-bold text-stone-900`}>
+                    {s.studentId}
+                  </td>
+                  <td className={`${cellPad} border-r border-stone-300 font-bold text-stone-900 whitespace-nowrap`}>
+                    {s.name}
+                  </td>
+                  <td className={`${cellPad} border-r border-stone-400 text-center`}>
+                    <span className={`inline-block px-1 py-[0.5px] rounded border font-black text-[9px] ${badgeStyle}`}>
+                      {getLevelLabel(s.finalPoints)}
+                    </span>
+                  </td>
+                  <td className={`${cellPad} border-r border-stone-300 text-center`}>
+                    <GiftCheckCell eligible={s.finalPoints >= 1} compact={isCompact || isUltraCompact} />
+                  </td>
+                  <td className={`${cellPad} border-r border-stone-300 text-center`}>
+                    <GiftCheckCell eligible={s.finalPoints >= 2} compact={isCompact || isUltraCompact} />
+                  </td>
+                  <td className={`${cellPad} text-center`}>
+                    <GiftCheckCell eligible={s.finalPoints >= 3} compact={isCompact || isUltraCompact} />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+
+  return (
+    <div className={isPreview ? 'bg-white border border-stone-200 rounded-2xl p-5 shadow-xs space-y-3' : 'print-class-page'}>
+      {/* Page Top Header */}
+      <div className="pb-2 mb-2.5 border-b-2 border-stone-800 flex items-end justify-between gap-3">
+        <div>
+          <p className="text-[9.5px] font-bold text-indigo-700 tracking-wide">
+            2026 Speed-Up 인비 타자 챌린지 · 반별 선물 수령 체크 명단
+          </p>
+          <h3 className="text-base font-black text-stone-900 tracking-tight">
+            {pair.pairLabel}{' '}
+            <span className="text-xs font-bold text-stone-500">({pair.departmentLabel})</span>
+          </h3>
+        </div>
+        <div className="text-right shrink-0 space-y-0.5">
+          <div className="text-[9.5px] text-stone-500 font-medium">
+            출력일: {printDate} · 총 취득 {pair.totalCertified}명
+          </div>
+          <div className="flex items-center justify-end gap-1 text-[9.5px] font-black">
+            <span className="px-1.5 py-[1px] rounded bg-orange-50 border border-orange-200 text-orange-800">
+              3급선물 합계 {pair.gift3Total}개
+            </span>
+            <span className="px-1.5 py-[1px] rounded bg-slate-100 border border-slate-300 text-slate-800">
+              2급선물 합계 {pair.gift2Total}개
+            </span>
+            <span className="px-1.5 py-[1px] rounded bg-amber-50 border border-amber-300 text-amber-900">
+              1급선물 합계 {pair.gift1Total}개
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* 2 Classes Side-by-Side */}
+      <div className={`grid gap-3.5 items-start ${pair.classes.length === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        {pair.classes.map((cls) => renderClassColumn(cls))}
+      </div>
+
+      {/* Footer */}
+      <div className={`${isPreview ? 'pt-2 border-t border-stone-200' : 'print-class-footer pt-1.5 border-t border-stone-300'} flex items-center justify-between text-[9px] text-stone-500 font-medium`}>
+        <span>
+          ※ 1급 취득자는 1·2·3급 선물 모두 지급 / 2급은 2·3급 선물 / 3급은 3급 선물 지급 (체크란 모두 확인)
+        </span>
+        <span className="font-bold text-stone-700">{pair.pairLabel} (1장)</span>
       </div>
     </div>
   );
@@ -236,8 +460,12 @@ export function ClassCertPrintSection({
 }: {
   studentCertificates: ClassCertStudentItem[];
 }) {
-  const [selectedClassKey, setSelectedClassKey] = useState<string>('all');
-  const [printTargetKey, setPrintTargetKey] = useState<string>('all');
+  const [layoutMode, setLayoutMode] = useState<PrintLayoutMode>('paired');
+  const [selectedKey, setSelectedKey] = useState<string>('all');
+  const [printRequest, setPrintRequest] = useState<{ mode: PrintLayoutMode; targetKey: string }>({
+    mode: 'paired',
+    targetKey: 'all',
+  });
 
   const classGroups = useMemo<ClassGroup[]>(() => {
     const groupMap = new Map<
@@ -298,6 +526,10 @@ export function ClassCertPrintSection({
         }
       });
 
+      const level1Count = sortedStudents.filter((s) => s.finalPoints === 3).length;
+      const level2Count = sortedStudents.filter((s) => s.finalPoints === 2).length;
+      const level3Count = sortedStudents.filter((s) => s.finalPoints === 1).length;
+
       result.push({
         classKey,
         gradeNum: g.gradeNum,
@@ -306,21 +538,69 @@ export function ClassCertPrintSection({
         department: topDept,
         totalEnrolled: g.totalEnrolled,
         certifiedStudents: sortedStudents,
-        level1Count: sortedStudents.filter((s) => s.finalPoints === 3).length,
-        level2Count: sortedStudents.filter((s) => s.finalPoints === 2).length,
-        level3Count: sortedStudents.filter((s) => s.finalPoints === 1).length,
+        level1Count,
+        level2Count,
+        level3Count,
+        gift3Count: level1Count + level2Count + level3Count,
+        gift2Count: level1Count + level2Count,
+        gift1Count: level1Count,
       });
     });
 
     return result.sort((a, b) => a.gradeNum - b.gradeNum || a.classNum - b.classNum);
   }, [studentCertificates]);
 
-  const printableClasses = useMemo(
+  // Group into 2-class pairs within each grade (1·2반, 3·4반, 5·6반, 7·8반...)
+  const classPairs = useMemo<ClassPairGroup[]>(() => {
+    const byGrade = new Map<number, ClassGroup[]>();
+    classGroups.forEach((c) => {
+      const arr = byGrade.get(c.gradeNum) || [];
+      arr.push(c);
+      byGrade.set(c.gradeNum, arr);
+    });
+
+    const pairs: ClassPairGroup[] = [];
+    Array.from(byGrade.keys())
+      .sort((a, b) => a - b)
+      .forEach((gradeNum) => {
+        const list = byGrade.get(gradeNum) || [];
+        for (let i = 0; i < list.length; i += 2) {
+          const chunk = list.slice(i, i + 2);
+          const totalCertified = chunk.reduce((sum, c) => sum + c.certifiedStudents.length, 0);
+          if (totalCertified === 0) continue;
+
+          const pairKey = chunk.map((c) => c.classKey).join('+');
+          const pairLabel =
+            chunk.length === 2
+              ? `${gradeNum}학년 ${chunk[0].classNum}·${chunk[1].classNum}반`
+              : `${gradeNum}학년 ${chunk[0].classNum}반`;
+
+          const depts = Array.from(new Set(chunk.map((c) => c.department).filter(Boolean)));
+          const departmentLabel = depts.map((d) => `${d}과`).join(' · ');
+
+          pairs.push({
+            pairKey,
+            gradeNum,
+            pairLabel,
+            departmentLabel,
+            classes: chunk,
+            totalCertified,
+            gift3Total: chunk.reduce((sum, c) => sum + c.gift3Count, 0),
+            gift2Total: chunk.reduce((sum, c) => sum + c.gift2Count, 0),
+            gift1Total: chunk.reduce((sum, c) => sum + c.gift1Count, 0),
+          });
+        }
+      });
+
+    return pairs;
+  }, [classGroups]);
+
+  const printableSingleClasses = useMemo(
     () => classGroups.filter((c) => c.certifiedStudents.length > 0),
     [classGroups]
   );
 
-  const gradeBuckets = useMemo(() => {
+  const gradeBucketsSingle = useMemo(() => {
     const map = new Map<number, ClassGroup[]>();
     classGroups.forEach((c) => {
       const arr = map.get(c.gradeNum) || [];
@@ -330,22 +610,50 @@ export function ClassCertPrintSection({
     return Array.from(map.entries()).sort((a, b) => a[0] - b[0]);
   }, [classGroups]);
 
-  const selectedClassGroup = useMemo(
-    () => classGroups.find((c) => c.classKey === selectedClassKey) || null,
-    [classGroups, selectedClassKey]
+  const gradeBucketsPaired = useMemo(() => {
+    const map = new Map<number, ClassPairGroup[]>();
+    classPairs.forEach((p) => {
+      const arr = map.get(p.gradeNum) || [];
+      arr.push(p);
+      map.set(p.gradeNum, arr);
+    });
+    return Array.from(map.entries()).sort((a, b) => a[0] - b[0]);
+  }, [classPairs]);
+
+  const handleModeChange = (mode: PrintLayoutMode) => {
+    setLayoutMode(mode);
+    setSelectedKey('all');
+  };
+
+  const selectedSingleGroup = useMemo(
+    () => (layoutMode === 'single' ? classGroups.find((c) => c.classKey === selectedKey) || null : null),
+    [layoutMode, classGroups, selectedKey]
   );
 
-  const classesToPrint = useMemo(() => {
-    if (printTargetKey === 'all') {
-      return printableClasses;
-    }
-    const target = classGroups.find((c) => c.classKey === printTargetKey);
-    return target && target.certifiedStudents.length > 0 ? [target] : [];
-  }, [printTargetKey, printableClasses, classGroups]);
+  const selectedPairGroup = useMemo(
+    () => (layoutMode === 'paired' ? classPairs.find((p) => p.pairKey === selectedKey) || null : null),
+    [layoutMode, classPairs, selectedKey]
+  );
 
-  const triggerPrint = (targetKey: string) => {
+  const sheetsToPrint = useMemo(() => {
+    if (printRequest.mode === 'paired') {
+      if (printRequest.targetKey === 'all') return { mode: 'paired' as const, items: classPairs };
+      const target = classPairs.find((p) => p.pairKey === printRequest.targetKey);
+      return { mode: 'paired' as const, items: target ? [target] : [] };
+    }
+    if (printRequest.targetKey === 'all') {
+      return { mode: 'single' as const, items: printableSingleClasses };
+    }
+    const target = classGroups.find((c) => c.classKey === printRequest.targetKey);
+    return {
+      mode: 'single' as const,
+      items: target && target.certifiedStudents.length > 0 ? [target] : [],
+    };
+  }, [printRequest, classPairs, printableSingleClasses, classGroups]);
+
+  const triggerPrint = (mode: PrintLayoutMode, targetKey: string) => {
     flushSync(() => {
-      setPrintTargetKey(targetKey);
+      setPrintRequest({ mode, targetKey });
     });
     requestAnimationFrame(() => {
       setTimeout(() => {
@@ -355,6 +663,8 @@ export function ClassCertPrintSection({
   };
 
   const printDate = getPrintDateString();
+  const totalPrintableSheets =
+    layoutMode === 'paired' ? classPairs.length : printableSingleClasses.length;
 
   return (
     <>
@@ -367,40 +677,82 @@ export function ClassCertPrintSection({
           <div className="space-y-1">
             <h4 className="text-[13px] font-black text-stone-900 tracking-wider uppercase flex items-center gap-1.5 font-sans">
               <Printer className="h-4 w-4 text-indigo-600" />
-              반별 타자 급수 취득 명단 출력 (1급·2급·3급)
+              반별 타자 급수 취득 &amp; 선물 수령 체크 명단 출력 (1·2·3급)
             </h4>
             <p className="text-[11px] text-stone-500 font-sans">
-              학년-반을 선택해 1장만 인쇄하거나 전체 반을 한 번에 인쇄할 수 있습니다.{' '}
-              <strong className="text-indigo-700">출력 시 무조건 한 반당 A4 1장씩</strong> 분리 인쇄됩니다.
+              1급 학생은 1·2·3급 선물을 모두 받을 수 있도록 급수별 체크박스를 제공합니다.{' '}
+              <strong className="text-indigo-700">
+                {layoutMode === 'paired'
+                  ? '한 장에 2반씩(1·2반, 3·4반…) 묶어 A4 1페이지씩'
+                  : '한 반당 A4 1페이지씩'}
+              </strong>{' '}
+              인쇄됩니다.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {selectedClassKey !== 'all' && selectedClassGroup && (
+            {/* Layout mode toggle: 2반씩 묶어 1장 vs 1반씩 1장 */}
+            <div className="inline-flex p-0.5 bg-stone-100 rounded-xl border border-stone-200 text-[11px]">
               <button
                 type="button"
-                disabled={selectedClassGroup.certifiedStudents.length === 0}
-                onClick={() => triggerPrint(selectedClassKey)}
+                onClick={() => handleModeChange('paired')}
+                className={`px-2.5 py-1.5 rounded-lg font-black transition-all cursor-pointer ${
+                  layoutMode === 'paired'
+                    ? 'bg-indigo-600 text-white shadow-2xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                2반씩 묶어 1장
+              </button>
+              <button
+                type="button"
+                onClick={() => handleModeChange('single')}
+                className={`px-2.5 py-1.5 rounded-lg font-black transition-all cursor-pointer ${
+                  layoutMode === 'single'
+                    ? 'bg-indigo-600 text-white shadow-2xs'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+              >
+                1반씩 1장
+              </button>
+            </div>
+
+            {selectedKey !== 'all' && (selectedPairGroup || selectedSingleGroup) && (
+              <button
+                type="button"
+                disabled={
+                  layoutMode === 'single'
+                    ? (selectedSingleGroup?.certifiedStudents.length ?? 0) === 0
+                    : (selectedPairGroup?.totalCertified ?? 0) === 0
+                }
+                onClick={() => triggerPrint(layoutMode, selectedKey)}
                 className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-black transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"
               >
                 <Printer className="h-3.5 w-3.5" />
-                <span>{selectedClassGroup.classLabel} 인쇄 (1장)</span>
+                <span>
+                  {layoutMode === 'paired'
+                    ? `${selectedPairGroup?.pairLabel} 인쇄 (1장)`
+                    : `${selectedSingleGroup?.classLabel} 인쇄 (1장)`}
+                </span>
               </button>
             )}
 
             <button
               type="button"
-              disabled={printableClasses.length === 0}
-              onClick={() => triggerPrint('all')}
+              disabled={totalPrintableSheets === 0}
+              onClick={() => triggerPrint(layoutMode, 'all')}
               className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 disabled:opacity-40 text-white text-xs font-black transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"
             >
               <Layers className="h-3.5 w-3.5" />
-              <span>전체 반 모두 인쇄 ({printableClasses.length}장 · 반당 1장)</span>
+              <span>
+                모두 인쇄 ({totalPrintableSheets}장 ·{' '}
+                {layoutMode === 'paired' ? '한 장에 2반씩' : '반당 1장'})
+              </span>
             </button>
           </div>
         </div>
 
-        {/* Selector Controls: Dropdown + Quick Class Pills */}
+        {/* Selector Controls */}
         {classGroups.length === 0 ? (
           <div className="py-10 text-center text-xs text-stone-400 font-semibold bg-stone-50/50 rounded-xl border border-dashed border-stone-200">
             학번 기반 반 정보를 불러올 수 있는 학생 데이터가 없습니다.
@@ -412,131 +764,203 @@ export function ClassCertPrintSection({
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-black text-stone-700 flex items-center gap-1">
                     <Users className="h-3.5 w-3.5 text-indigo-600" />
-                    학년-반 선택:
+                    {layoutMode === 'paired' ? '학년·반 묶음 선택:' : '학년·반 선택:'}
                   </span>
                   <select
-                    value={selectedClassKey}
-                    onChange={(e) => setSelectedClassKey(e.target.value)}
+                    value={selectedKey}
+                    onChange={(e) => setSelectedKey(e.target.value)}
                     className="bg-white border border-stone-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-stone-800 focus:outline-none focus:border-indigo-500"
                   >
                     <option value="all">
-                      전체 학년-반 모두 보기 ({printableClasses.length}개 반 · 각 1장)
+                      전체 모두 보기 ({totalPrintableSheets}장 ·{' '}
+                      {layoutMode === 'paired' ? '2반씩 묶음' : '1반씩'})
                     </option>
-                    {gradeBuckets.map(([gradeNum, list]) => (
-                      <optgroup key={gradeNum} label={`${gradeNum}학년`}>
-                        {list.map((c) => (
-                          <option key={c.classKey} value={c.classKey}>
-                            {c.classLabel} ({c.department}과 · 취득 {c.certifiedStudents.length}명)
-                          </option>
+                    {layoutMode === 'paired'
+                      ? gradeBucketsPaired.map(([gradeNum, list]) => (
+                          <optgroup key={gradeNum} label={`${gradeNum}학년`}>
+                            {list.map((p) => (
+                              <option key={p.pairKey} value={p.pairKey}>
+                                {p.pairLabel} ({p.departmentLabel} · 총 {p.totalCertified}명)
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))
+                      : gradeBucketsSingle.map(([gradeNum, list]) => (
+                          <optgroup key={gradeNum} label={`${gradeNum}학년`}>
+                            {list.map((c) => (
+                              <option key={c.classKey} value={c.classKey}>
+                                {c.classLabel} ({c.department}과 · 취득 {c.certifiedStudents.length}명)
+                              </option>
+                            ))}
+                          </optgroup>
                         ))}
-                      </optgroup>
-                    ))}
                   </select>
                 </div>
 
-                <div className="flex items-center gap-1.5 text-[10.5px] font-bold text-stone-500">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>타자 꿈나무(미달) 및 (위탁)·(자퇴) 제외, 1·2·3급만 출력</span>
+                <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-bold text-stone-500">
+                  <span className="inline-flex items-center gap-1 text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-lg">
+                    <Gift className="h-3 w-3" />
+                    1급: 1·2·3급 선물 / 2급: 2·3급 / 3급: 3급
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                    타자 꿈나무·제외자 미포함
+                  </span>
                 </div>
               </div>
 
-              {/* Quick Grade-Class Pill Grid */}
+              {/* Quick Pill Grid */}
               <div className="space-y-2 pt-2 border-t border-stone-200/70">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setSelectedClassKey('all')}
+                    onClick={() => setSelectedKey('all')}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-all cursor-pointer border ${
-                      selectedClassKey === 'all'
+                      selectedKey === 'all'
                         ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
                         : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-100'
                     }`}
                   >
-                    전체 반 ({printableClasses.length}반)
+                    전체 ({totalPrintableSheets}장)
                   </button>
                 </div>
 
-                <div className="space-y-1.5">
-                  {gradeBuckets.map(([gradeNum, list]) => (
-                    <div key={gradeNum} className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[10.5px] font-black text-stone-500 w-11 shrink-0">
-                        {gradeNum}학년
-                      </span>
-                      {list.map((c) => {
-                        const isSelected = selectedClassKey === c.classKey;
-                        const isEmpty = c.certifiedStudents.length === 0;
-                        return (
-                          <button
-                            key={c.classKey}
-                            type="button"
-                            onClick={() => setSelectedClassKey(c.classKey)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer border flex items-center gap-1 ${
-                              isSelected
-                                ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                                : isEmpty
-                                  ? 'bg-stone-100 text-stone-400 border-stone-200 hover:bg-stone-200/60'
-                                  : 'bg-white text-stone-700 border-stone-200 hover:border-indigo-300 hover:bg-indigo-50/40'
-                            }`}
-                          >
-                            <span>{c.classNum}반</span>
-                            <span
-                              className={`text-[9.5px] font-mono px-1 rounded ${
+                {layoutMode === 'paired' ? (
+                  <div className="space-y-1.5">
+                    {gradeBucketsPaired.map(([gradeNum, list]) => (
+                      <div key={gradeNum} className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10.5px] font-black text-stone-500 w-11 shrink-0">
+                          {gradeNum}학년
+                        </span>
+                        {list.map((p) => {
+                          const isSelected = selectedKey === p.pairKey;
+                          const shortLabel = p.classes.map((c) => `${c.classNum}`).join('·') + '반';
+                          return (
+                            <button
+                              key={p.pairKey}
+                              type="button"
+                              onClick={() => setSelectedKey(p.pairKey)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer border flex items-center gap-1.5 ${
                                 isSelected
-                                  ? 'bg-white/20 text-white'
-                                  : isEmpty
-                                    ? 'text-stone-400'
-                                    : 'bg-indigo-50 text-indigo-700'
+                                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                                  : 'bg-white text-stone-700 border-stone-200 hover:border-indigo-300 hover:bg-indigo-50/40'
                               }`}
                             >
-                              {c.certifiedStudents.length}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
+                              <span>{shortLabel}</span>
+                              <span
+                                className={`text-[9.5px] font-mono px-1 rounded ${
+                                  isSelected ? 'bg-white/20 text-white' : 'bg-indigo-50 text-indigo-700'
+                                }`}
+                              >
+                                {p.totalCertified}명
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    {gradeBucketsSingle.map(([gradeNum, list]) => (
+                      <div key={gradeNum} className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10.5px] font-black text-stone-500 w-11 shrink-0">
+                          {gradeNum}학년
+                        </span>
+                        {list.map((c) => {
+                          const isSelected = selectedKey === c.classKey;
+                          const isEmpty = c.certifiedStudents.length === 0;
+                          return (
+                            <button
+                              key={c.classKey}
+                              type="button"
+                              onClick={() => setSelectedKey(c.classKey)}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer border flex items-center gap-1 ${
+                                isSelected
+                                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
+                                  : isEmpty
+                                    ? 'bg-stone-100 text-stone-400 border-stone-200 hover:bg-stone-200/60'
+                                    : 'bg-white text-stone-700 border-stone-200 hover:border-indigo-300 hover:bg-indigo-50/40'
+                              }`}
+                            >
+                              <span>{c.classNum}반</span>
+                              <span
+                                className={`text-[9.5px] font-mono px-1 rounded ${
+                                  isSelected
+                                    ? 'bg-white/20 text-white'
+                                    : isEmpty
+                                      ? 'text-stone-400'
+                                      : 'bg-indigo-50 text-indigo-700'
+                                }`}
+                              >
+                                {c.certifiedStudents.length}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
             {/* Live Screen Preview */}
-            {selectedClassKey === 'all' ? (
+            {selectedKey === 'all' ? (
               <div className="space-y-4">
                 <div className="flex items-center justify-between text-xs px-1">
                   <span className="font-bold text-stone-600">
-                    전체 반 인쇄 미리보기 — 총{' '}
-                    <strong className="text-indigo-700 font-mono">{printableClasses.length}개 반</strong> (인쇄 시{' '}
-                    <strong className="text-indigo-700 font-mono">{printableClasses.length}장</strong>, 반당 1장)
+                    전체 인쇄 미리보기 — 총{' '}
+                    <strong className="text-indigo-700 font-mono">{totalPrintableSheets}장</strong> (
+                    {layoutMode === 'paired' ? '한 장에 2반씩 묶음' : '한 반당 1장'})
                   </span>
                   <span className="text-[10.5px] text-stone-400 font-medium">
                     각 반 학번 오름차순 정렬
                   </span>
                 </div>
 
-                {printableClasses.length === 0 ? (
+                {totalPrintableSheets === 0 ? (
                   <div className="py-10 text-center text-xs text-stone-400 font-semibold bg-stone-50/50 rounded-xl border border-dashed border-stone-200">
                     급수(1·2·3급) 취득 학생이 있는 반이 없습니다.
                   </div>
                 ) : (
-                  <div className="max-h-[540px] overflow-y-auto space-y-5 pr-1 bg-stone-100/70 p-4 rounded-2xl border border-stone-200/80">
-                    {printableClasses.map((cls) => (
-                      <ClassRosterSheet key={cls.classKey} cls={cls} printDate={printDate} isPreview />
-                    ))}
+                  <div className="max-h-[560px] overflow-y-auto space-y-5 pr-1 bg-stone-100/70 p-4 rounded-2xl border border-stone-200/80">
+                    {layoutMode === 'paired'
+                      ? classPairs.map((pair) => (
+                          <PairedClassRosterSheet key={pair.pairKey} pair={pair} printDate={printDate} isPreview />
+                        ))
+                      : printableSingleClasses.map((cls) => (
+                          <SingleClassRosterSheet key={cls.classKey} cls={cls} printDate={printDate} isPreview />
+                        ))}
                   </div>
                 )}
               </div>
-            ) : selectedClassGroup ? (
+            ) : layoutMode === 'paired' && selectedPairGroup ? (
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs px-1">
                   <span className="font-bold text-stone-600">
-                    <strong className="text-indigo-700">{selectedClassGroup.classLabel}</strong> 인쇄 미리보기 (1장)
+                    <strong className="text-indigo-700">{selectedPairGroup.pairLabel}</strong> 인쇄 미리보기 (1장)
                   </span>
                   <span className="text-[10.5px] text-stone-400 font-medium">
                     학번 오름차순 정렬
                   </span>
                 </div>
                 <div className="bg-stone-100/70 p-4 rounded-2xl border border-stone-200/80">
-                  <ClassRosterSheet cls={selectedClassGroup} printDate={printDate} isPreview />
+                  <PairedClassRosterSheet pair={selectedPairGroup} printDate={printDate} isPreview />
+                </div>
+              </div>
+            ) : layoutMode === 'single' && selectedSingleGroup ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs px-1">
+                  <span className="font-bold text-stone-600">
+                    <strong className="text-indigo-700">{selectedSingleGroup.classLabel}</strong> 인쇄 미리보기 (1장)
+                  </span>
+                  <span className="text-[10.5px] text-stone-400 font-medium">
+                    학번 오름차순 정렬
+                  </span>
+                </div>
+                <div className="bg-stone-100/70 p-4 rounded-2xl border border-stone-200/80">
+                  <SingleClassRosterSheet cls={selectedSingleGroup} printDate={printDate} isPreview />
                 </div>
               </div>
             ) : null}
@@ -544,13 +968,17 @@ export function ClassCertPrintSection({
         )}
       </div>
 
-      {/* Dedicated Portal Print Root (Direct child of body so 1-class-per-page pagination never breaks inside flex/overflow containers) */}
+      {/* Dedicated Portal Print Root */}
       {typeof document !== 'undefined' &&
         createPortal(
           <div id="class-cert-print-root">
-            {classesToPrint.map((cls) => (
-              <ClassRosterSheet key={cls.classKey} cls={cls} printDate={printDate} />
-            ))}
+            {sheetsToPrint.mode === 'paired'
+              ? sheetsToPrint.items.map((pair) => (
+                  <PairedClassRosterSheet key={pair.pairKey} pair={pair} printDate={printDate} />
+                ))
+              : sheetsToPrint.items.map((cls) => (
+                  <SingleClassRosterSheet key={cls.classKey} cls={cls} printDate={printDate} />
+                ))}
           </div>,
           document.body
         )}
