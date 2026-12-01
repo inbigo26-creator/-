@@ -5,8 +5,9 @@ import {
   Award, TrendingUp, BarChart2, CheckCircle, Users, Lightbulb, 
   Settings, HelpCircle, Flame, Calendar, Trophy, AlertCircle, 
   ChevronRight, RefreshCw, Star, Info, UserCheck, ShieldAlert,
-  Search, Lock, Unlock, Copy, Check
+  Search, Lock, Unlock, Copy, Check, FileSpreadsheet, Download
 } from 'lucide-react';
+import { exportIntegratedAnalyticsWorkbook } from '../utils/excelExport';
 
 interface TeacherAnalyticsProps {
   authDb: StudentAuth[];
@@ -102,6 +103,7 @@ export function TeacherAnalytics({
   const [selectedCertRosterMonth, setSelectedCertRosterMonth] = useState<string>('5월');
   const [certRosterMode, setCertRosterMode] = useState<'final' | 'upgrade'>('final');
   const [copiedRoster, setCopiedRoster] = useState<boolean>(false);
+  const [excelDownloaded, setExcelDownloaded] = useState<boolean>(false);
 
   // Unified student base list (to prevent omissions, we union authDb + raw record student IDs)
   const students = useMemo(() => {
@@ -1251,8 +1253,45 @@ export function TeacherAnalytics({
           </p>
         </div>
 
-        {/* Settings button */}
-        <div className="shrink-0 flex items-center">
+        {/* Action buttons: Integrated Excel Download + Settings */}
+        <div className="shrink-0 flex flex-wrap items-center gap-2.5">
+          {hasData && (
+            <button
+              type="button"
+              onClick={() => {
+                exportIntegratedAnalyticsWorkbook({
+                  students: studentCertificates,
+                  englishDb,
+                  koreanDb,
+                  sortedMonths,
+                  integratedStats,
+                  aggregateStats,
+                  allMonthsStats,
+                  monthlyDataHistory,
+                  mvpLocks,
+                  cumulativeFinalAwards,
+                  monthlyCertifiedUpgradeMap: monthlyCertifiedRoster.upgrade,
+                  nameMismatchList
+                });
+                setExcelDownloaded(true);
+                setTimeout(() => setExcelDownloaded(false), 2500);
+              }}
+              className="px-4 py-2.5 rounded-2xl text-xs font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 shadow-xs transition-all flex items-center gap-2 cursor-pointer border border-emerald-700/60"
+            >
+              {excelDownloaded ? (
+                <>
+                  <Check className="h-4 w-4 text-emerald-100" />
+                  <span>엑셀 다운로드 완료!</span>
+                </>
+              ) : (
+                <>
+                  <FileSpreadsheet className="h-4 w-4 text-emerald-100" />
+                  <span>통합 통계 엑셀 (.xlsx)</span>
+                  <Download className="h-3.5 w-3.5 text-emerald-100" />
+                </>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={onShowSettings}
@@ -2880,15 +2919,39 @@ export function TeacherAnalytics({
               {/* 📊 TAB 5: INTEGRATED RESULTS PANEL BY GRADE & DEPT */}
               {activeTab === 'integrated_stats' && (
                 <div className="bg-white rounded-2xl border border-stone-200 p-6 space-y-6 shadow-xs animate-fade-in">
-                  <div className="flex justify-between items-center pb-3 border-b border-stone-100">
+                  <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 pb-3 border-b border-stone-100">
                     <div>
                       <h4 className="text-sm font-black text-stone-900 tracking-wider uppercase">
                         학년·학과 전체 현황
                       </h4>
-                      <p className="text-[10.5px] text-stone-400 font-medium">학년·학과별 평균 현황 및 랭킹을 모니터링합니다.</p>
+                      <p className="text-[10.5px] text-stone-400 font-medium">학년·학과별 평균 현황 및 랭킹을 모니터링하고 가공 가능한 엑셀 통합 시트로 내려받을 수 있습니다.</p>
                     </div>
-                    <div className="shrink-0 text-right bg-purple-50 border border-purple-100 px-3 py-1.5 rounded-xl font-sans text-[10px] text-purple-755 font-bold">
-                      <span>2026 타자 챌린지 통계</span>
+                    <div className="shrink-0 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          exportIntegratedAnalyticsWorkbook({
+                            students: studentCertificates,
+                            englishDb,
+                            koreanDb,
+                            sortedMonths,
+                            integratedStats,
+                            aggregateStats,
+                            allMonthsStats,
+                            monthlyDataHistory,
+                            mvpLocks,
+                            cumulativeFinalAwards,
+                            monthlyCertifiedUpgradeMap: monthlyCertifiedRoster.upgrade,
+                            nameMismatchList
+                          });
+                          setExcelDownloaded(true);
+                          setTimeout(() => setExcelDownloaded(false), 2500);
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-sans text-[11px] font-black transition-all flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                        <span>통합 엑셀 시트 내려받기</span>
+                      </button>
                     </div>
                   </div>
 
